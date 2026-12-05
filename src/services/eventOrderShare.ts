@@ -78,8 +78,9 @@ export function buildEventOrderCaption(booking: BookingRequest): string {
 
   let extraChargeLine = '';
   if (extraCharge > 0) {
-    const extraReason = (bObj.extraChargeReason || 'If AC Needed').trim();
-    extraChargeLine = `\n⚡ Extra Charge: +₹${extraCharge.toLocaleString('en-IN')}${extraReason ? ` (${extraReason})` : ''}`;
+    const extraReason = (bObj.extraChargeReason || '').trim();
+    const showReason = extraReason && extraReason.toLowerCase() !== 'extra charge';
+    extraChargeLine = `\n⚡ Extra Charge: +₹${extraCharge.toLocaleString('en-IN')}${showReason ? ` (${extraReason})` : ''}`;
   }
 
   const origin =

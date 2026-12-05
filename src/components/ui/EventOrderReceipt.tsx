@@ -169,10 +169,8 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
     discountPercentageStr = `(${pct}%)`;
   }
 
-  // Extra charge label
-  const extraChargeLabel = booking.extraChargeReason?.trim()
-    ? `AC Charges if needed: ${booking.extraChargeReason.trim()}`
-    : 'AC Charges if needed';
+  // Extra charge label: display strictly the reason entered by the admin (no auto-prefix)
+  const extraChargeLabel = booking.extraChargeReason?.trim() || 'Extra Charge';
 
   // Wing and Space description
   const hallCode = ((booking.hall || (booking as any).hallSelection || 'both') as string).toLowerCase();

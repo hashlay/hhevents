@@ -128,9 +128,8 @@ export async function renderReceiptToCanvas(
   const sessionSlot = (booking.slot || bObj.timeSlot || 'day').toLowerCase();
   const sessionName = sessionSlot === 'evening' ? 'Night' : 'Day';
 
-  const extraChargeLabel = booking.extraChargeReason?.trim()
-    ? `AC Charges if needed: ${booking.extraChargeReason.trim()}`
-    : 'AC Charges if needed';
+  // Extra charge label: display strictly the reason entered by the admin (no auto-prefix)
+  const extraChargeLabel = booking.extraChargeReason?.trim() || 'Extra Charge';
 
   const marginX = 24;
   const contentW = width - marginX * 2; // 752

@@ -486,7 +486,7 @@ Ph:9448151878`;
       discountAmount: existingDisc,
       discountReason: existingDiscReason || (existingDisc > 0 ? 'Special Discount' : ''),
       extraCharge: existingExtra,
-      extraChargeReason: existingExtraReason || (existingExtra > 0 ? 'If AC Needed' : ''),
+      extraChargeReason: existingExtraReason,
     });
     setIsEditingHost(false);
     setIsEditingSchedule(true);
