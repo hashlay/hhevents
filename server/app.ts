@@ -428,6 +428,43 @@ apiRouter.delete("/availability/blackout/:id", requireAdminAuth, async (req: Req
 // ==========================================
 // 5. BOOKING CREATION & TRACKING
 // ==========================================
+function normalizeExtraChargesInput(
+  rawList: any,
+  fallbackAmount?: any,
+  fallbackReason?: any
+): {
+  extraCharge: number | undefined;
+  extraChargeReason: string | undefined;
+  extraCharges: { id?: string; label: string; amount: number }[] | undefined;
+} {
+  if (Array.isArray(rawList)) {
+    const cleanItems = rawList
+      .map((item: any, idx: number) => ({
+        id: item?.id ? String(item.id) : `extra-${idx + 1}`,
+        label: String(item?.label || "").trim() || "Extra Charge",
+        amount: Math.max(0, Math.round(Number(item?.amount) || 0)),
+      }))
+      .filter((item) => item.amount > 0);
+    if (cleanItems.length === 0) {
+      return { extraCharge: undefined, extraChargeReason: undefined, extraCharges: undefined };
+    }
+    const total = cleanItems.reduce((sum, item) => sum + item.amount, 0);
+    const reason = cleanItems.map((item) => item.label).join(", ");
+    return { extraCharge: total, extraChargeReason: reason, extraCharges: cleanItems };
+  }
+
+  const amt = Math.max(0, Math.round(Number(fallbackAmount) || 0));
+  if (amt > 0) {
+    const cleanReason = String(fallbackReason || "").trim() || "Extra Charge";
+    return {
+      extraCharge: amt,
+      extraChargeReason: cleanReason,
+      extraCharges: [{ id: "extra-1", label: cleanReason, amount: amt }],
+    };
+  }
+  return { extraCharge: undefined, extraChargeReason: undefined, extraCharges: undefined };
+}
+
 apiRouter.post("/bookings", async (req: Request, res: Response) => {
   try {
     const {
@@ -532,8 +569,11 @@ apiRouter.post("/bookings", async (req: Request, res: Response) => {
     }
 
     const effectiveBaseRent = isAdmin && Number(req.body.packagePrice) > 0 ? Number(req.body.packagePrice) : pkgRent;
-    const extraCharge = isAdmin ? (Number(req.body.extraCharge) || 0) : 0;
-    const extraChargeReason = extraCharge > 0 ? (req.body.extraChargeReason?.trim() || "Extra Charge") : undefined;
+    const normalizedExtra = isAdmin
+      ? normalizeExtraChargesInput(req.body.extraCharges, req.body.extraCharge, req.body.extraChargeReason)
+      : { extraCharge: undefined, extraChargeReason: undefined, extraCharges: undefined };
+    const extraCharge = normalizedExtra.extraCharge || 0;
+    const extraChargeReason = normalizedExtra.extraChargeReason;
 
     const netRent = Math.max(0, effectiveBaseRent - discountAmount + extraCharge);
     const requestedStatus = isAdmin && req.body.status ? req.body.status.toUpperCase() : "PENDING";
@@ -565,6 +605,7 @@ apiRouter.post("/bookings", async (req: Request, res: Response) => {
       originalAmount: discountAmount > 0 ? effectiveBaseRent : undefined,
       extraCharge: extraCharge > 0 ? extraCharge : undefined,
       extraChargeReason,
+      extraCharges: normalizedExtra.extraCharges,
       occupiedResources: requiredResources,
       hallSelection,
       hall: hallSelection,
@@ -709,6 +750,7 @@ apiRouter.get("/orders/:id", async (req: Request, res: Response) => {
       discountReason: found.discountReason,
       extraCharge: found.extraCharge,
       extraChargeReason: found.extraChargeReason,
+      extraCharges: (found as any).extraCharges,
       couponCode: found.couponCode,
       occupiedResources: found.occupiedResources,
       hallSelection: found.hallSelection || found.hall,
@@ -798,6 +840,7 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req: Reques
     discountReason,
     extraCharge,
     extraChargeReason,
+    extraCharges,
     phone,
     secondaryPhone,
     whatsappPhone,
@@ -923,17 +966,22 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req: Reques
 
   // Handle extra charges updates (add, edit, or delete)
   let extraLogStr = "";
-  if (extraCharge !== undefined) {
+  if (extraCharges !== undefined || extraCharge !== undefined) {
     const oldExtra = Number(booking.extraCharge) || 0;
-    const newExtra = Math.max(0, Number(extraCharge) || 0);
-    if (newExtra > 0) {
-      const cleanExtraReason = (extraChargeReason || booking.extraChargeReason || "Extra Charge").trim();
-      booking.extraCharge = newExtra;
-      booking.extraChargeReason = cleanExtraReason;
-      extraLogStr = `, Extra Charge: +₹${newExtra.toLocaleString("en-IN")} (${cleanExtraReason})`;
+    const normalizedExtra = normalizeExtraChargesInput(
+      extraCharges,
+      extraCharge,
+      extraChargeReason !== undefined ? extraChargeReason : booking.extraChargeReason
+    );
+    if (normalizedExtra.extraCharge && normalizedExtra.extraCharge > 0) {
+      booking.extraCharge = normalizedExtra.extraCharge;
+      booking.extraChargeReason = normalizedExtra.extraChargeReason;
+      booking.extraCharges = normalizedExtra.extraCharges;
+      extraLogStr = `, Extra Charge: +₹${normalizedExtra.extraCharge.toLocaleString("en-IN")} (${normalizedExtra.extraChargeReason})`;
     } else {
       booking.extraCharge = undefined;
       booking.extraChargeReason = undefined;
+      booking.extraCharges = undefined;
       if (oldExtra > 0) {
         extraLogStr = `, Extra Charge: +₹${oldExtra.toLocaleString("en-IN")} removed (₹0)`;
       }
@@ -1351,6 +1399,7 @@ apiRouter.patch("/bookings/:id/discount", requireAdminAuth, async (req: Request,
     reason = "",
     extraCharge,
     extraChargeReason,
+    extraCharges,
   } = req.body;
   const db = await getDb(true);
   const cleanId = (id || "").trim().toLowerCase();
@@ -1374,11 +1423,20 @@ apiRouter.patch("/bookings/:id/discount", requireAdminAuth, async (req: Request,
   discountAmount = Math.max(0, Math.min(basePrice, discountAmount));
 
   // Extra charges handling
-  const newExtraCharge = extraCharge !== undefined ? Number(extraCharge) : (booking.extraCharge || 0);
-  const effectiveExtraReason = newExtraCharge > 0 ? (extraChargeReason?.trim() || booking.extraChargeReason || "Extra Charge") : undefined;
-
-  booking.extraCharge = newExtraCharge > 0 ? newExtraCharge : undefined;
-  booking.extraChargeReason = effectiveExtraReason;
+  let newExtraCharge = Number(booking.extraCharge) || 0;
+  let effectiveExtraReason = booking.extraChargeReason;
+  if (extraCharges !== undefined || extraCharge !== undefined) {
+    const normalizedExtra = normalizeExtraChargesInput(
+      extraCharges,
+      extraCharge,
+      extraChargeReason !== undefined ? extraChargeReason : booking.extraChargeReason
+    );
+    newExtraCharge = normalizedExtra.extraCharge || 0;
+    effectiveExtraReason = normalizedExtra.extraChargeReason;
+    booking.extraCharge = newExtraCharge > 0 ? newExtraCharge : undefined;
+    booking.extraChargeReason = effectiveExtraReason;
+    booking.extraCharges = normalizedExtra.extraCharges;
+  }
   booking.originalAmount = basePrice;
   booking.discountAmount = discountAmount;
   booking.discountType = discountType;

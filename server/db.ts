@@ -256,6 +256,7 @@ export interface BookingRecord {
   originalAmount?: number;
   extraCharge?: number;
   extraChargeReason?: string;
+  extraCharges?: { id?: string; label: string; amount: number }[];
   // Resource occupancy
   occupiedResources: string[]; // e.g. ['gents_hall', 'dining_1', 'kitchen']
   hallSelection: 'hall_1' | 'hall_2' | 'both';

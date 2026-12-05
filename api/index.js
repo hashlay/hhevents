@@ -985,6 +985,31 @@ apiRouter.delete("/availability/blackout/:id", requireAdminAuth, async (req, res
   }
   res.json({ success: true });
 });
+function normalizeExtraChargesInput(rawList, fallbackAmount, fallbackReason) {
+  if (Array.isArray(rawList)) {
+    const cleanItems = rawList.map((item, idx) => ({
+      id: item?.id ? String(item.id) : `extra-${idx + 1}`,
+      label: String(item?.label || "").trim() || "Extra Charge",
+      amount: Math.max(0, Math.round(Number(item?.amount) || 0))
+    })).filter((item) => item.amount > 0);
+    if (cleanItems.length === 0) {
+      return { extraCharge: void 0, extraChargeReason: void 0, extraCharges: void 0 };
+    }
+    const total = cleanItems.reduce((sum, item) => sum + item.amount, 0);
+    const reason = cleanItems.map((item) => item.label).join(", ");
+    return { extraCharge: total, extraChargeReason: reason, extraCharges: cleanItems };
+  }
+  const amt = Math.max(0, Math.round(Number(fallbackAmount) || 0));
+  if (amt > 0) {
+    const cleanReason = String(fallbackReason || "").trim() || "Extra Charge";
+    return {
+      extraCharge: amt,
+      extraChargeReason: cleanReason,
+      extraCharges: [{ id: "extra-1", label: cleanReason, amount: amt }]
+    };
+  }
+  return { extraCharge: void 0, extraChargeReason: void 0, extraCharges: void 0 };
+}
 apiRouter.post("/bookings", async (req, res) => {
   try {
     const {
@@ -1065,8 +1090,9 @@ apiRouter.post("/bookings", async (req, res) => {
       discountAmount = Math.min(pkgRent, directDiscountVal);
     }
     const effectiveBaseRent = isAdmin && Number(req.body.packagePrice) > 0 ? Number(req.body.packagePrice) : pkgRent;
-    const extraCharge = isAdmin ? Number(req.body.extraCharge) || 0 : 0;
-    const extraChargeReason = extraCharge > 0 ? req.body.extraChargeReason?.trim() || "Extra Charge" : void 0;
+    const normalizedExtra = isAdmin ? normalizeExtraChargesInput(req.body.extraCharges, req.body.extraCharge, req.body.extraChargeReason) : { extraCharge: void 0, extraChargeReason: void 0, extraCharges: void 0 };
+    const extraCharge = normalizedExtra.extraCharge || 0;
+    const extraChargeReason = normalizedExtra.extraChargeReason;
     const netRent = Math.max(0, effectiveBaseRent - discountAmount + extraCharge);
     const requestedStatus = isAdmin && req.body.status ? req.body.status.toUpperCase() : "PENDING";
     const initialPaid = isAdmin && req.body.amountPaid !== void 0 ? Number(req.body.amountPaid) : 0;
@@ -1093,6 +1119,7 @@ apiRouter.post("/bookings", async (req, res) => {
       originalAmount: discountAmount > 0 ? effectiveBaseRent : void 0,
       extraCharge: extraCharge > 0 ? extraCharge : void 0,
       extraChargeReason,
+      extraCharges: normalizedExtra.extraCharges,
       occupiedResources: requiredResources,
       hallSelection,
       hall: hallSelection,
@@ -1222,6 +1249,7 @@ apiRouter.get("/orders/:id", async (req, res) => {
       discountReason: found.discountReason,
       extraCharge: found.extraCharge,
       extraChargeReason: found.extraChargeReason,
+      extraCharges: found.extraCharges,
       couponCode: found.couponCode,
       occupiedResources: found.occupiedResources,
       hallSelection: found.hallSelection || found.hall,
@@ -1298,6 +1326,7 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req, res) =
     discountReason,
     extraCharge,
     extraChargeReason,
+    extraCharges,
     phone,
     secondaryPhone,
     whatsappPhone
@@ -1398,17 +1427,22 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req, res) =
     }
   }
   let extraLogStr = "";
-  if (extraCharge !== void 0) {
+  if (extraCharges !== void 0 || extraCharge !== void 0) {
     const oldExtra = Number(booking.extraCharge) || 0;
-    const newExtra = Math.max(0, Number(extraCharge) || 0);
-    if (newExtra > 0) {
-      const cleanExtraReason = (extraChargeReason || booking.extraChargeReason || "Extra Charge").trim();
-      booking.extraCharge = newExtra;
-      booking.extraChargeReason = cleanExtraReason;
-      extraLogStr = `, Extra Charge: +\u20B9${newExtra.toLocaleString("en-IN")} (${cleanExtraReason})`;
+    const normalizedExtra = normalizeExtraChargesInput(
+      extraCharges,
+      extraCharge,
+      extraChargeReason !== void 0 ? extraChargeReason : booking.extraChargeReason
+    );
+    if (normalizedExtra.extraCharge && normalizedExtra.extraCharge > 0) {
+      booking.extraCharge = normalizedExtra.extraCharge;
+      booking.extraChargeReason = normalizedExtra.extraChargeReason;
+      booking.extraCharges = normalizedExtra.extraCharges;
+      extraLogStr = `, Extra Charge: +\u20B9${normalizedExtra.extraCharge.toLocaleString("en-IN")} (${normalizedExtra.extraChargeReason})`;
     } else {
       booking.extraCharge = void 0;
       booking.extraChargeReason = void 0;
+      booking.extraCharges = void 0;
       if (oldExtra > 0) {
         extraLogStr = `, Extra Charge: +\u20B9${oldExtra.toLocaleString("en-IN")} removed (\u20B90)`;
       }
@@ -1752,7 +1786,8 @@ apiRouter.patch("/bookings/:id/discount", requireAdminAuth, async (req, res) => 
     baseAmount,
     reason = "",
     extraCharge,
-    extraChargeReason
+    extraChargeReason,
+    extraCharges
   } = req.body;
   const db = await getDb(true);
   const cleanId = (id || "").trim().toLowerCase();
@@ -1769,10 +1804,20 @@ apiRouter.patch("/bookings/:id/discount", requireAdminAuth, async (req, res) => 
     discountAmount = val;
   }
   discountAmount = Math.max(0, Math.min(basePrice, discountAmount));
-  const newExtraCharge = extraCharge !== void 0 ? Number(extraCharge) : booking.extraCharge || 0;
-  const effectiveExtraReason = newExtraCharge > 0 ? extraChargeReason?.trim() || booking.extraChargeReason || "Extra Charge" : void 0;
-  booking.extraCharge = newExtraCharge > 0 ? newExtraCharge : void 0;
-  booking.extraChargeReason = effectiveExtraReason;
+  let newExtraCharge = Number(booking.extraCharge) || 0;
+  let effectiveExtraReason = booking.extraChargeReason;
+  if (extraCharges !== void 0 || extraCharge !== void 0) {
+    const normalizedExtra = normalizeExtraChargesInput(
+      extraCharges,
+      extraCharge,
+      extraChargeReason !== void 0 ? extraChargeReason : booking.extraChargeReason
+    );
+    newExtraCharge = normalizedExtra.extraCharge || 0;
+    effectiveExtraReason = normalizedExtra.extraChargeReason;
+    booking.extraCharge = newExtraCharge > 0 ? newExtraCharge : void 0;
+    booking.extraChargeReason = effectiveExtraReason;
+    booking.extraCharges = normalizedExtra.extraCharges;
+  }
   booking.originalAmount = basePrice;
   booking.discountAmount = discountAmount;
   booking.discountType = discountType;

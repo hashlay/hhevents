@@ -1,7 +1,7 @@
 import { BookingRequest } from '../types';
 import { numberToWordsIndian } from '../components/ui/EventOrderReceipt';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from './defaultSignature';
-import { getBookingPhones } from './bookingStorage';
+import { getBookingPhones, getBookingExtraCharges } from './bookingStorage';
 
 /**
  * Loads an image from a data URI or URL into an HTMLImageElement with promise support.
@@ -63,7 +63,11 @@ export async function renderReceiptToCanvas(
       ? Number(bObj.totalAmount)
       : booking.totalEstimate || booking.estimatedAmount || 20000;
   const discountAmount = Number(booking.discountAmount) || 0;
-  const extraCharge = Number(booking.extraCharge) || 0;
+  const extraChargeItems = getBookingExtraCharges(booking);
+  const extraCharge =
+    extraChargeItems.reduce((sum, item) => sum + item.amount, 0) ||
+    Number(booking.extraCharge) ||
+    0;
   const baseRent =
     Number(booking.originalAmount || booking.packagePrice) ||
     totalAmount + discountAmount - extraCharge;
@@ -128,8 +132,8 @@ export async function renderReceiptToCanvas(
   const sessionSlot = (booking.slot || bObj.timeSlot || 'day').toLowerCase();
   const sessionName = sessionSlot === 'evening' ? 'Night' : 'Day';
 
-  // Extra charge label: display strictly the reason entered by the admin (no auto-prefix)
-  const extraChargeLabel = booking.extraChargeReason?.trim() || 'Extra Charge';
+  // Extra charge fallback label
+  const extraChargeLabel = extraChargeItems[0]?.label || booking.extraChargeReason?.trim() || 'Extra Charge';
 
   const marginX = 24;
   const contentW = width - marginX * 2; // 752
@@ -286,9 +290,10 @@ export async function renderReceiptToCanvas(
   // 4. ITEMIZED TABLE
   const tableY = boxY + boxH;
   const headerH = 24;
-  const rowH = 34;
-  const hasExtra = extraCharge > 0;
-  const tableH = headerH + rowH * (hasExtra ? 2 : 1);
+  const extraCount = extraChargeItems.length;
+  const rowH = extraCount >= 3 ? 24 : extraCount === 2 ? 28 : 34;
+  const hasExtra = extraCount > 0;
+  const tableH = headerH + rowH * (1 + extraCount);
 
   // Table border
   ctx.strokeStyle = '#0082a6';
@@ -334,34 +339,35 @@ export async function renderReceiptToCanvas(
     ctx.font = 'bold 12px monospace';
     ctx.fillText(`₹ ${netHallAmount.toFixed(2)}`, marginX + contentW - 12, r1Y + 22);
 
-    // Row 2 (if extra)
-    if (hasExtra) {
-      const r2Y = r1Y + rowH;
+    // Extra Charge Rows (2, 3, 4...)
+    extraChargeItems.forEach((item, idx) => {
+      const rY = r1Y + rowH * (idx + 1);
+      const textOffsetY = rowH >= 32 ? 22 : rowH >= 27 ? 18 : 16;
       ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(marginX, r2Y);
-      ctx.lineTo(marginX + contentW, r2Y);
+      ctx.moveTo(marginX, rY);
+      ctx.lineTo(marginX + contentW, rY);
       ctx.stroke();
 
       ctx.fillStyle = '#0f172a';
       ctx.textAlign = 'center';
       ctx.font = '11.5px monospace';
-      ctx.fillText('2', marginX + 20, r2Y + 22);
+      ctx.fillText(String(idx + 2), marginX + 20, rY + textOffsetY);
 
       ctx.textAlign = 'left';
-      ctx.font = 'bold 12px Arial, Helvetica, sans-serif';
-      ctx.fillText(extraChargeLabel, marginX + 50, r2Y + 22);
+      ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
+      ctx.fillText(item.label, marginX + 50, rY + textOffsetY);
 
       ctx.textAlign = 'center';
       ctx.font = '11.5px monospace';
-      ctx.fillText('1', marginX + 440, r2Y + 22);
+      ctx.fillText('1', marginX + 440, rY + textOffsetY);
 
       ctx.textAlign = 'right';
-      ctx.fillText(`₹ ${extraCharge.toFixed(2)}`, marginX + 600, r2Y + 22);
-      ctx.font = 'bold 12px monospace';
-      ctx.fillText(`₹ ${extraCharge.toFixed(2)}`, marginX + contentW - 12, r2Y + 22);
-    }
+      ctx.fillText(`₹ ${item.amount.toFixed(2)}`, marginX + 600, rY + textOffsetY);
+      ctx.font = 'bold 11.5px monospace';
+      ctx.fillText(`₹ ${item.amount.toFixed(2)}`, marginX + contentW - 12, rY + textOffsetY);
+    });
   } else {
     // Event Order Columns: # (35) | Item name (300) | Qty (70) | Price (110) | Discount (117) | Amount (120)
     ctx.textAlign = 'center';
@@ -405,35 +411,36 @@ export async function renderReceiptToCanvas(
     ctx.font = 'bold 12px monospace';
     ctx.fillText(`₹ ${netHallAmount.toFixed(2)}`, marginX + contentW - 12, r1Y + 22);
 
-    if (hasExtra) {
-      const r2Y = r1Y + rowH;
+    extraChargeItems.forEach((item, idx) => {
+      const rY = r1Y + rowH * (idx + 1);
+      const textOffsetY = rowH >= 32 ? 22 : rowH >= 27 ? 18 : 16;
       ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(marginX, r2Y);
-      ctx.lineTo(marginX + contentW, r2Y);
+      ctx.moveTo(marginX, rY);
+      ctx.lineTo(marginX + contentW, rY);
       ctx.stroke();
 
       ctx.fillStyle = '#0f172a';
       ctx.textAlign = 'center';
       ctx.font = '11.5px monospace';
-      ctx.fillText('2', marginX + 18, r2Y + 22);
+      ctx.fillText(String(idx + 2), marginX + 18, rY + textOffsetY);
 
       ctx.textAlign = 'left';
-      ctx.font = 'bold 12px Arial, Helvetica, sans-serif';
-      ctx.fillText(extraChargeLabel, marginX + 45, r2Y + 22);
+      ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
+      ctx.fillText(item.label, marginX + 45, rY + textOffsetY);
 
       ctx.textAlign = 'center';
       ctx.font = '11.5px monospace';
-      ctx.fillText('1', marginX + 375, r2Y + 22);
+      ctx.fillText('1', marginX + 375, rY + textOffsetY);
 
       ctx.textAlign = 'right';
-      ctx.fillText(`₹ ${extraCharge.toFixed(2)}`, marginX + 490, r2Y + 22);
+      ctx.fillText(`₹ ${item.amount.toFixed(2)}`, marginX + 490, rY + textOffsetY);
 
-      ctx.fillText('-', marginX + 620, r2Y + 22);
-      ctx.font = 'bold 12px monospace';
-      ctx.fillText(`₹ ${extraCharge.toFixed(2)}`, marginX + contentW - 12, r2Y + 22);
-    }
+      ctx.fillText('-', marginX + 620, rY + textOffsetY);
+      ctx.font = 'bold 11.5px monospace';
+      ctx.fillText(`₹ ${item.amount.toFixed(2)}`, marginX + contentW - 12, rY + textOffsetY);
+    });
   }
 
   // 5. LOWER GRID (Words, Description, Terms on Left; Amounts & Signatory on Right)
@@ -533,6 +540,7 @@ export async function renderReceiptToCanvas(
   ctx.fillText('Amounts', splitX + 10, gridY + 15);
 
   let aY = gridY + 22;
+  const amountRowH = isBill && extraChargeItems.length >= 3 ? 21 : 25;
   const drawAmountRow = (
     label: string,
     valStr: string,
@@ -542,27 +550,28 @@ export async function renderReceiptToCanvas(
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(splitX, aY + 26);
-    ctx.lineTo(marginX + contentW, aY + 26);
+    ctx.moveTo(splitX, aY + amountRowH);
+    ctx.lineTo(marginX + contentW, aY + amountRowH);
     ctx.stroke();
 
     ctx.fillStyle = isBold ? '#0f172a' : '#334155';
     ctx.font = isBold ? 'bold 11.5px Arial' : '11px Arial';
     ctx.textAlign = 'left';
-    ctx.fillText(label, splitX + 10, aY + 18);
+    const textY = aY + Math.round(amountRowH * 0.68);
+    ctx.fillText(label.length > 26 ? `${label.slice(0, 24)}..` : label, splitX + 10, textY);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = color;
     ctx.font = isBold ? 'bold 12px monospace' : '11.5px monospace';
-    ctx.fillText(valStr, marginX + contentW - 12, aY + 18);
+    ctx.fillText(valStr, marginX + contentW - 12, textY);
 
-    aY += 26;
+    aY += amountRowH;
   };
 
   drawAmountRow('Sub Total', `₹ ${baseRent.toFixed(2)}`);
-  if (hasExtra) {
-    drawAmountRow('AC Charges', `₹ ${extraCharge.toFixed(2)}`);
-  }
+  extraChargeItems.forEach((item) => {
+    drawAmountRow(item.label, `₹ ${item.amount.toFixed(2)}`);
+  });
   drawAmountRow('Total', `₹ ${totalAmount.toFixed(2)}`, true);
   drawAmountRow(isBill ? 'Received' : 'Advance', `₹ ${amountPaid.toFixed(2)}`, false, '#047857');
   drawAmountRow('Balance', `₹ ${balanceDue.toFixed(2)}`, true);

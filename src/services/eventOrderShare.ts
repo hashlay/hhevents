@@ -2,7 +2,7 @@ import html2canvas from 'html2canvas';
 import { BookingRequest } from '../types';
 import { renderReceiptToBlob } from './receiptCanvasRenderer';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from './defaultSignature';
-import { getBookingPhones } from './bookingStorage';
+import { getBookingPhones, getBookingExtraCharges } from './bookingStorage';
 
 /**
  * Builds the comprehensive official WhatsApp message for the confirmed Event Order or completed Bill.
@@ -20,7 +20,11 @@ export function buildEventOrderCaption(booking: BookingRequest): string {
       ? Number(bObj.totalAmount)
       : (booking.totalEstimate || booking.estimatedAmount || 0);
   const discountAmount = Number(bObj.discountAmount) || 0;
-  const extraCharge = Number(bObj.extraCharge) || 0;
+  const extraChargeItems = getBookingExtraCharges(booking);
+  const extraCharge =
+    extraChargeItems.reduce((sum, item) => sum + item.amount, 0) ||
+    Number(bObj.extraCharge) ||
+    0;
   const grossRent =
     Number(bObj.originalAmount || bObj.packagePrice) ||
     (discountAmount > 0 || extraCharge > 0 ? totalAmount + discountAmount - extraCharge : totalAmount);
@@ -77,7 +81,14 @@ export function buildEventOrderCaption(booking: BookingRequest): string {
   }
 
   let extraChargeLine = '';
-  if (extraCharge > 0) {
+  if (extraChargeItems.length > 0) {
+    extraChargeLine = extraChargeItems
+      .map((item) => {
+        const showReason = item.label && item.label.toLowerCase() !== 'extra charge';
+        return `\n⚡ ${showReason ? item.label : 'Extra Charge'}: +₹${item.amount.toLocaleString('en-IN')}`;
+      })
+      .join('');
+  } else if (extraCharge > 0) {
     const extraReason = (bObj.extraChargeReason || '').trim();
     const showReason = extraReason && extraReason.toLowerCase() !== 'extra charge';
     extraChargeLine = `\n⚡ Extra Charge: +₹${extraCharge.toLocaleString('en-IN')}${showReason ? ` (${extraReason})` : ''}`;

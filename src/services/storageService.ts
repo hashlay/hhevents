@@ -73,6 +73,7 @@ export async function syncBookingsFromServer(): Promise<BookingRequest[]> {
           discountReason: b.discountReason,
           extraCharge: b.extraCharge,
           extraChargeReason: b.extraChargeReason,
+          extraCharges: Array.isArray(b.extraCharges) ? b.extraCharges : undefined,
           amountPaid: b.amountPaid,
           balanceDue: b.balanceDue,
           couponCode: b.couponCode,
@@ -131,6 +132,7 @@ export async function saveBookingAsync(booking: BookingRequest): Promise<Booking
         customDiscountReason: (booking as any).customDiscountReason ?? booking.discountReason,
         extraCharge: (booking as any).extraCharge,
         extraChargeReason: (booking as any).extraChargeReason,
+        extraCharges: Array.isArray((booking as any).extraCharges) ? (booking as any).extraCharges : undefined,
       }),
     });
 
@@ -148,6 +150,7 @@ export async function saveBookingAsync(booking: BookingRequest): Promise<Booking
           discountAmount: data.booking.discountAmount,
           extraCharge: data.booking.extraCharge,
           extraChargeReason: data.booking.extraChargeReason,
+          extraCharges: Array.isArray(data.booking.extraCharges) ? data.booking.extraCharges : undefined,
           amountPaid: data.booking.amountPaid,
           balanceDue: data.booking.balanceDue,
           couponCode: data.booking.couponCode,

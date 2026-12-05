@@ -39,6 +39,7 @@ import {
   checkSlotAvailability,
   validateIndianPhone,
   getBookingPhones,
+  summarizeExtraCharges,
 } from '../../services/bookingStorage';
 import { syncBookingsFromServer, saveBookingAsync } from '../../services/storageService';
 import {
@@ -63,6 +64,11 @@ import { BookingRequest } from '../../types';
 import { WhatsAppShareModal } from '../../components/ui/WhatsAppShareModal';
 import { EventOrderReceipt } from '../../components/ui/EventOrderReceipt';
 import { A4DocumentViewer } from '../../components/ui/A4DocumentViewer';
+import {
+  ExtraChargesEditor,
+  ExtraChargeDraftRow,
+  createEmptyExtraChargeRow,
+} from '../../components/ui/ExtraChargesEditor';
 import {
   shareEventOrderDirectly,
   downloadReceiptAsJpg,
@@ -131,6 +137,7 @@ export const AdminCalendarPage: React.FC<AdminCalendarPageProps> = ({ navigate }
     discountReason: string;
     extraCharge: number;
     extraChargeReason: string;
+    extraCharges: ExtraChargeDraftRow[];
     advancePaid: number;
   }>({
     customerName: '',
@@ -150,6 +157,7 @@ export const AdminCalendarPage: React.FC<AdminCalendarPageProps> = ({ navigate }
     discountReason: '',
     extraCharge: 0,
     extraChargeReason: '',
+    extraCharges: [createEmptyExtraChargeRow()],
     advancePaid: 0,
   });
 
@@ -542,7 +550,8 @@ Ph:9448151878`;
         ? Math.round((baseRent * quickBookForm.discountValue) / 100)
         : Math.min(baseRent, quickBookForm.discountValue)
       : 0;
-    const extraAmount = Math.max(0, Number(quickBookForm.extraCharge) || 0);
+    const extraSummary = summarizeExtraCharges(quickBookForm.extraCharges);
+    const extraAmount = extraSummary.totalExtra;
     const netRent = Math.max(0, baseRent - discAmount + extraAmount);
     const advance = Number(quickBookForm.advancePaid) || 0;
     const balanceDue = Math.max(0, netRent - advance);
@@ -591,7 +600,8 @@ Ph:9448151878`;
       customDiscountReason: discAmount > 0 ? (quickBookForm.discountReason.trim() || undefined) : undefined,
       couponCode: discAmount > 0 ? (quickBookForm.discountReason.trim() ? `DIRECT-${quickBookForm.discountReason.trim()}` : 'DIRECT-Special Discount') : undefined,
       extraCharge: extraAmount > 0 ? extraAmount : undefined,
-      extraChargeReason: extraAmount > 0 ? (quickBookForm.extraChargeReason.trim() || 'Extra Charge') : undefined,
+      extraChargeReason: extraAmount > 0 ? extraSummary.summaryReason : undefined,
+      extraCharges: extraAmount > 0 ? extraSummary.cleanItems : undefined,
       expectedAttendees:
         quickBookForm.expectedAttendees === ''
           ? undefined
@@ -633,6 +643,7 @@ Ph:9448151878`;
       discountReason: '',
       extraCharge: 0,
       extraChargeReason: '',
+      extraCharges: [createEmptyExtraChargeRow()],
       advancePaid: 0,
     });
   };
@@ -738,6 +749,9 @@ Ph:9448151878`;
       discountValue: 0,
       discountReason: '',
       expectedAttendees: '',
+      extraCharge: 0,
+      extraChargeReason: '',
+      extraCharges: [createEmptyExtraChargeRow()],
       advancePaid: 0,
     }));
     setQuickBookStep('form');
@@ -1539,7 +1553,8 @@ Ph:9448151878`;
                     ? Math.round((baseRent * quickBookForm.discountValue) / 100)
                     : Math.min(baseRent, quickBookForm.discountValue)
                   : 0;
-                const extraAmount = Math.max(0, Number(quickBookForm.extraCharge) || 0);
+                const extraSummary = summarizeExtraCharges(quickBookForm.extraCharges);
+                const extraAmount = extraSummary.totalExtra;
                 const netRent = Math.max(0, baseRent - discAmount + extraAmount);
                 const advance = Number(quickBookForm.advancePaid) || 0;
                 const balanceDue = Math.max(0, netRent - advance);
@@ -1602,37 +1617,11 @@ Ph:9448151878`;
                       </div>
                     )}
 
-                    {/* Extra Charge Section */}
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Extra Charge (₹)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            placeholder="e.g. 3000 (0 if none)"
-                            value={quickBookForm.extraCharge || ''}
-                            onChange={(e) => setQuickBookForm({ ...quickBookForm, extraCharge: Number(e.target.value) })}
-                            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] font-mono"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Extra Charge Reason (Optional)
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="e.g. Extra cleaning, late session (defaults to 'Extra Charge')"
-                            value={quickBookForm.extraChargeReason}
-                            onChange={(e) => setQuickBookForm({ ...quickBookForm, extraChargeReason: e.target.value })}
-                            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35]"
-                          />
-                        </div>
-                      </div>
-                    </div>
+                    {/* Extra Charge Section (Multiple Itemized Add-ons) */}
+                    <ExtraChargesEditor
+                      items={quickBookForm.extraCharges}
+                      onChange={(items) => setQuickBookForm({ ...quickBookForm, extraCharges: items })}
+                    />
 
                     {/* Financial Summary Breakdown */}
                     <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-xs">
@@ -1652,12 +1641,12 @@ Ph:9448151878`;
                           <span className="font-price">- ₹{discAmount.toLocaleString('en-IN')}</span>
                         </div>
                       )}
-                      {extraAmount > 0 && (
-                        <div className="flex justify-between items-center text-amber-700 font-semibold">
-                          <span>{quickBookForm.extraChargeReason.trim() ? `Extra Charge (${quickBookForm.extraChargeReason.trim()}):` : 'Extra Charge:'}</span>
-                          <span className="font-price">+ ₹{extraAmount.toLocaleString('en-IN')}</span>
+                      {extraSummary.cleanItems.map((item, idx) => (
+                        <div key={item.id || idx} className="flex justify-between items-center text-amber-700 font-semibold">
+                          <span>{item.label}:</span>
+                          <span className="font-price">+ ₹{item.amount.toLocaleString('en-IN')}</span>
                         </div>
-                      )}
+                      ))}
                       <div className="flex justify-between items-center pt-1 border-t border-slate-200 font-bold">
                         <span className="text-slate-900">Net Payable Rent:</span>
                         <span className="text-slate-900 font-price text-sm">₹{netRent.toLocaleString('en-IN')}</span>

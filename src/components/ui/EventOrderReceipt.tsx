@@ -1,7 +1,7 @@
 import React from 'react';
 import { BookingRequest } from '../../types';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
-import { getBookingPhones } from '../../services/bookingStorage';
+import { getBookingPhones, getBookingExtraCharges } from '../../services/bookingStorage';
 
 export interface EventOrderReceiptProps {
   booking: BookingRequest;
@@ -95,7 +95,11 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
       ? Number((booking as any).totalAmount)
       : (booking.totalEstimate || booking.estimatedAmount || 20000);
   const discountAmount = Number(booking.discountAmount) || 0;
-  const extraCharge = Number(booking.extraCharge) || 0;
+  const extraChargeItems = getBookingExtraCharges(booking);
+  const extraCharge =
+    extraChargeItems.reduce((sum, item) => sum + item.amount, 0) ||
+    Number(booking.extraCharge) ||
+    0;
   const baseRent =
     Number(booking.originalAmount || booking.packagePrice) ||
     (totalAmount + discountAmount - extraCharge);
@@ -169,8 +173,8 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
     discountPercentageStr = `(${pct}%)`;
   }
 
-  // Extra charge label: display strictly the reason entered by the admin (no auto-prefix)
-  const extraChargeLabel = booking.extraChargeReason?.trim() || 'Extra Charge';
+  // Extra charge fallback label
+  const extraChargeLabel = extraChargeItems[0]?.label || booking.extraChargeReason?.trim() || 'Extra Charge';
 
   // Wing and Space description
   const hallCode = ((booking.hall || (booking as any).hallSelection || 'both') as string).toLowerCase();
@@ -350,27 +354,27 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
                 </td>
               </tr>
 
-              {extraCharge > 0 && (
-                <tr className="hover:bg-slate-50/50">
-                  <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">2</td>
+              {extraChargeItems.map((item, idx) => (
+                <tr key={item.id || idx} className="hover:bg-slate-50/50">
+                  <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">{idx + 2}</td>
                   <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-900">
-                    {extraChargeLabel}
+                    {item.label}
                   </td>
                   <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">1</td>
                   <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">
-                    {extraCharge.toLocaleString('en-IN', {
+                    {item.amount.toLocaleString('en-IN', {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}
                   </td>
                   <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                    {extraCharge.toLocaleString('en-IN', {
+                    {item.amount.toLocaleString('en-IN', {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}
                   </td>
                 </tr>
-              )}
+              ))}
             </tbody>
           </table>
         </div>
@@ -415,22 +419,22 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
                 </td>
               </tr>
 
-              {extraCharge > 0 && (
-                <tr className="hover:bg-slate-50/50">
-                  <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">2</td>
+              {extraChargeItems.map((item, idx) => (
+                <tr key={item.id || idx} className="hover:bg-slate-50/50">
+                  <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">{idx + 2}</td>
                   <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-900">
-                    {extraChargeLabel}
+                    {item.label}
                   </td>
                   <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">1</td>
                   <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">
-                    ₹ {extraCharge.toFixed(2)}
+                    ₹ {item.amount.toFixed(2)}
                   </td>
                   <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">-</td>
                   <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                    ₹ {extraCharge.toFixed(2)}
+                    ₹ {item.amount.toFixed(2)}
                   </td>
                 </tr>
-              )}
+              ))}
             </tbody>
           </table>
         </div>
@@ -520,18 +524,18 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
                       })}
                     </td>
                   </tr>
-                  {extraCharge > 0 && (
-                    <tr>
-                      <td className="py-1.5 px-3 text-slate-700">{extraChargeLabel}</td>
+                  {extraChargeItems.map((item, idx) => (
+                    <tr key={item.id || idx}>
+                      <td className="py-1.5 px-3 text-slate-700">{item.label}</td>
                       <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">
                         ₹{' '}
-                        {extraCharge.toLocaleString('en-IN', {
+                        {item.amount.toLocaleString('en-IN', {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
                         })}
                       </td>
                     </tr>
-                  )}
+                  ))}
                   <tr className="bg-slate-50/70 font-bold">
                     <td className="py-2 px-3 text-slate-900">Total</td>
                     <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">

@@ -41,6 +41,12 @@ import { WhatsAppShareModal } from '../../components/ui/WhatsAppShareModal';
 import { EventOrderReceipt } from '../../components/ui/EventOrderReceipt';
 import { A4DocumentViewer } from '../../components/ui/A4DocumentViewer';
 import {
+  ExtraChargesEditor,
+  ExtraChargeDraftRow,
+  createEmptyExtraChargeRow,
+  draftRowsFromBooking,
+} from '../../components/ui/ExtraChargesEditor';
+import {
   shareEventOrderDirectly,
   downloadReceiptAsJpg,
   openPreparedWhatsAppWindow,
@@ -60,6 +66,8 @@ import {
   generateBookingId,
   validateIndianPhone,
   getBookingPhones,
+  getBookingExtraCharges,
+  summarizeExtraCharges,
 } from '../../services/bookingStorage';
 import { BookingRequest, BookingStatus } from '../../types';
 import {
@@ -144,8 +152,9 @@ export const AdminRequestsPage: React.FC<AdminRequestsPageProps> = ({ navigate }
   const [customDiscountType, setCustomDiscountType] = useState<'fixed' | 'percentage'>('fixed');
   const [customDiscountVal, setCustomDiscountVal] = useState<number>(0);
   const [customDiscountReason, setCustomDiscountReason] = useState<string>('');
-  const [customExtraCharge, setCustomExtraCharge] = useState<number>(0);
-  const [customExtraChargeReason, setCustomExtraChargeReason] = useState<string>('');
+  const [customExtraChargeRows, setCustomExtraChargeRows] = useState<ExtraChargeDraftRow[]>([
+    createEmptyExtraChargeRow(),
+  ]);
   const [discountBaseMode, setDiscountBaseMode] = useState<'current' | 'gross'>('current');
   const [discountBaseAmount, setDiscountBaseAmount] = useState<number>(0);
   const [isApplyingDiscount, setIsApplyingDiscount] = useState(false);
@@ -287,6 +296,7 @@ Ph:9448151878`;
     discountReason: '',
     extraCharge: 0,
     extraChargeReason: '',
+    extraCharges: [createEmptyExtraChargeRow()] as ExtraChargeDraftRow[],
     advancePaid: 0,
     notes: 'Wedding / Nikah (Main Ceremony)',
   });
@@ -442,6 +452,7 @@ Ph:9448151878`;
     discountReason: '',
     extraCharge: 0,
     extraChargeReason: '',
+    extraCharges: [createEmptyExtraChargeRow()] as ExtraChargeDraftRow[],
   });
 
   const startEditingSchedule = (booking: BookingRequest) => {
@@ -487,6 +498,7 @@ Ph:9448151878`;
       discountReason: existingDiscReason || (existingDisc > 0 ? 'Special Discount' : ''),
       extraCharge: existingExtra,
       extraChargeReason: existingExtraReason,
+      extraCharges: draftRowsFromBooking(booking),
     });
     setIsEditingHost(false);
     setIsEditingSchedule(true);
@@ -526,6 +538,8 @@ Ph:9448151878`;
     const targetRent = selectedPkg ? selectedPkg.rent : ((selectedBooking as any).packagePrice || 30000);
     const targetAc = selectedPkg?.name.toLowerCase().includes('non ac') || selectedPkg?.name.toLowerCase().includes('non-ac') ? 'non_ac' : 'ac';
 
+    const extraSummary = summarizeExtraCharges(editScheduleForm.extraCharges);
+
     setIsSavingSchedule(true);
     try {
       const res = await fetch(`/api/bookings/${selectedBooking.id}/reschedule`, {
@@ -550,8 +564,9 @@ Ph:9448151878`;
           reason: editScheduleForm.reason || 'Manager schedule & pricing update',
           discountAmount: Math.max(0, Number(editScheduleForm.discountAmount) || 0),
           discountReason: editScheduleForm.discountReason.trim() || undefined,
-          extraCharge: Math.max(0, Number(editScheduleForm.extraCharge) || 0),
-          extraChargeReason: editScheduleForm.extraChargeReason.trim() || undefined,
+          extraCharge: extraSummary.totalExtra,
+          extraChargeReason: extraSummary.summaryReason,
+          extraCharges: extraSummary.cleanItems,
         }),
       });
 
@@ -591,6 +606,7 @@ Ph:9448151878`;
             couponCode: data.booking.couponCode,
             extraCharge: data.booking.extraCharge,
             extraChargeReason: data.booking.extraChargeReason,
+            extraCharges: data.booking.extraCharges,
             phone: data.booking.phone,
             secondaryPhone: data.booking.secondaryPhone || '',
             whatsappPhone: data.booking.whatsappPhone || '',
@@ -682,7 +698,8 @@ Ph:9448151878`;
         ? Math.round((baseRent * createForm.discountValue) / 100)
         : Math.min(baseRent, createForm.discountValue)
       : 0;
-    const extraAmount = Math.max(0, Number(createForm.extraCharge) || 0);
+    const extraSummary = summarizeExtraCharges(createForm.extraCharges);
+    const extraAmount = extraSummary.totalExtra;
     const netRent = Math.max(0, baseRent - discAmount + extraAmount);
     const advance = Number(createForm.advancePaid) || 0;
     const balanceDue = Math.max(0, netRent - advance);
@@ -732,7 +749,8 @@ Ph:9448151878`;
       customDiscountReason: discAmount > 0 ? (createForm.discountReason.trim() || undefined) : undefined,
       couponCode: discAmount > 0 ? (createForm.discountReason.trim() ? `DIRECT-${createForm.discountReason.trim()}` : 'DIRECT-Special Discount') : undefined,
       extraCharge: extraAmount > 0 ? extraAmount : undefined,
-      extraChargeReason: extraAmount > 0 ? (createForm.extraChargeReason.trim() || 'Extra Charge') : undefined,
+      extraChargeReason: extraAmount > 0 ? extraSummary.summaryReason : undefined,
+      extraCharges: extraAmount > 0 ? extraSummary.cleanItems : undefined,
       amountPaid: advance,
       balanceDue: balanceDue,
       paymentStatus: balanceDue === 0 && advance > 0 ? 'fully_paid' : advance > 0 ? 'advance_paid' : 'unpaid',
@@ -779,6 +797,7 @@ Ph:9448151878`;
       discountReason: '',
       extraCharge: 0,
       extraChargeReason: '',
+      extraCharges: [createEmptyExtraChargeRow()],
       advancePaid: 0,
       notes: 'Wedding / Nikah (Main Ceremony)',
     });
@@ -1057,6 +1076,7 @@ Ph:9448151878`;
     e.preventDefault();
     if (!discountBooking) return;
     setIsApplyingDiscount(true);
+    const extraSummary = summarizeExtraCharges(customExtraChargeRows);
     try {
       const activeToken = getAuthToken();
       const res = await fetch(`/api/bookings/${encodeURIComponent(discountBooking.id)}/discount`, {
@@ -1070,8 +1090,9 @@ Ph:9448151878`;
           discountValue: customDiscountVal,
           baseAmount: discountBaseAmount,
           reason: customDiscountReason.trim() || undefined,
-          extraCharge: customExtraCharge,
-          extraChargeReason: customExtraChargeReason.trim() || undefined,
+          extraCharge: extraSummary.totalExtra,
+          extraChargeReason: extraSummary.summaryReason,
+          extraCharges: extraSummary.cleanItems,
         }),
       });
       if (res.ok) {
@@ -1468,9 +1489,11 @@ Ph:9448151878`;
                         {disc > 0 && (
                           <span className="text-[9.5px] text-emerald-700 font-semibold block">-₹{disc.toLocaleString('en-IN')} ({formatDiscountLabel(b)})</span>
                         )}
-                        {extra > 0 && (
-                          <span className="text-[9.5px] text-amber-800 font-semibold block">+₹{extra.toLocaleString('en-IN')} ({extraReason})</span>
-                        )}
+                        {getBookingExtraCharges(b).map((item, idx) => (
+                          <span key={item.id || idx} className="text-[9.5px] text-amber-800 font-semibold block">
+                            +₹{item.amount.toLocaleString('en-IN')} ({item.label})
+                          </span>
+                        ))}
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase font-semibold block">Paid</span>
@@ -1679,11 +1702,11 @@ Ph:9448151878`;
                                   })()}
                                 </span>
                               )}
-                              {extra > 0 && (
-                                <span className="inline-flex items-center text-[10px] text-amber-800 font-medium bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md leading-tight whitespace-nowrap">
-                                  + ₹{extra.toLocaleString('en-IN')} ({extraReason})
+                              {getBookingExtraCharges(b).map((item, idx) => (
+                                <span key={item.id || idx} className="inline-flex items-center text-[10px] text-amber-800 font-medium bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md leading-tight whitespace-nowrap">
+                                  + ₹{item.amount.toLocaleString('en-IN')} ({item.label})
                                 </span>
-                              )}
+                              ))}
                             </div>
                           </td>
 
@@ -2357,121 +2380,18 @@ Ph:9448151878`;
                       </div>
                     </div>
 
-                    {/* Extra Charge Control Block */}
-                    <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <Plus className="w-3.5 h-3.5 text-amber-700" />
-                          <label className="text-xs font-bold text-amber-950 uppercase tracking-wide">
-                            Extra Charge (Add-ons / AC)
-                          </label>
-                        </div>
-                        {editScheduleForm.extraCharge > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditScheduleForm({
-                                ...editScheduleForm,
-                                extraCharge: 0,
-                                extraChargeReason: '',
-                              })
-                            }
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:text-rose-800 bg-white hover:bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md transition-colors cursor-pointer shadow-2xs"
-                            title="Delete and remove extra charge completely"
-                          >
-                            <Trash2 className="w-3 h-3 text-rose-500" />
-                            <span>Delete Extra Charge</span>
-                          </button>
-                        ) : (
-                          <span className="text-[10px] text-slate-500 bg-white/90 border border-slate-200 px-1.5 py-0.5 rounded font-medium">
-                            ₹0 (No Extra Charge)
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="relative">
-                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-amber-700 font-mono">
-                            ₹
-                          </span>
-                          <input
-                            type="number"
-                            min="0"
-                            placeholder="Extra Charge Amount (0 if none)"
-                            value={editScheduleForm.extraCharge || ''}
-                            onChange={(e) =>
-                              setEditScheduleForm({
-                                ...editScheduleForm,
-                                extraCharge: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                            className="w-full pl-6 pr-3 py-1.5 text-xs rounded-lg border border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-600 bg-white font-mono font-bold text-amber-950"
-                          />
-                        </div>
-
-                        {/* Quick Preset Buttons for Extra Charges */}
-                        <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                          <span className="text-[9.5px] text-amber-900/70 font-semibold mr-1">Presets:</span>
-                          {[
-                            { amt: 5000, label: '+₹5k (If AC Needed)', reason: 'If AC Needed' },
-                            { amt: 10000, label: '+₹10k (AC)', reason: 'AC Charges' },
-                            { amt: 15000, label: '+₹15k (Full AC)', reason: 'Full AC Needed' },
-                          ].map((item) => (
-                            <button
-                              key={item.amt}
-                              type="button"
-                              onClick={() =>
-                                setEditScheduleForm({
-                                  ...editScheduleForm,
-                                  extraCharge: item.amt,
-                                  extraChargeReason: item.reason,
-                                })
-                              }
-                              className={`text-[10px] px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${
-                                editScheduleForm.extraCharge === item.amt
-                                  ? 'bg-amber-700 text-white border-amber-800 font-bold'
-                                  : 'bg-white text-amber-900 border-amber-200 hover:bg-amber-100/70'
-                              }`}
-                            >
-                              {item.label}
-                            </button>
-                          ))}
-                          {editScheduleForm.extraCharge > 0 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditScheduleForm({
-                                  ...editScheduleForm,
-                                  extraCharge: 0,
-                                  extraChargeReason: '',
-                                })
-                              }
-                              className="text-[10px] px-1.5 py-0.5 rounded border bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 font-bold transition-colors cursor-pointer"
-                            >
-                              Clear (₹0)
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="space-y-0.5">
-                        <label className="text-[10.5px] font-semibold text-amber-950 block">
-                          Extra Charge Reason / Description (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. If AC Needed / Cleaning Fee / Generator Fuel"
-                          value={editScheduleForm.extraChargeReason}
-                          onChange={(e) =>
-                            setEditScheduleForm({
-                              ...editScheduleForm,
-                              extraChargeReason: e.target.value,
-                            })
-                          }
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-600 bg-white text-slate-800"
-                        />
-                      </div>
-                    </div>
+                    {/* Extra Charge Control Block (Multiple Itemized Add-ons) */}
+                    <ExtraChargesEditor
+                      items={editScheduleForm.extraCharges}
+                      onChange={(items) =>
+                        setEditScheduleForm({
+                          ...editScheduleForm,
+                          extraCharges: items,
+                        })
+                      }
+                      showPresets
+                      compact
+                    />
                   </div>
 
                   {/* Real-time Financial Breakdown Card inside Editor */}
@@ -2479,7 +2399,8 @@ Ph:9448151878`;
                     const selPkg = packageOptions.find((p) => p.id === editScheduleForm.packageId);
                     const grossRent = selPkg ? selPkg.rent : ((selectedBooking as any).packagePrice || 30000);
                     const disc = Math.max(0, Number(editScheduleForm.discountAmount) || 0);
-                    const extra = Math.max(0, Number(editScheduleForm.extraCharge) || 0);
+                    const extraSummary = summarizeExtraCharges(editScheduleForm.extraCharges);
+                    const extra = extraSummary.totalExtra;
                     const netRent = Math.max(0, grossRent - disc + extra);
                     const paid = Number((selectedBooking as any).amountPaid) || 0;
                     const balance = Math.max(0, netRent - paid);
@@ -2496,12 +2417,12 @@ Ph:9448151878`;
                             <span className="font-mono font-bold text-emerald-700">-₹{disc.toLocaleString('en-IN')}</span>
                           </div>
                         )}
-                        {extra > 0 && (
-                          <div className="flex justify-between items-center text-amber-900 bg-amber-50/70 px-2 py-0.5 rounded font-medium">
-                            <span>Extra Charge ({editScheduleForm.extraChargeReason.trim() || 'Extra Charge'}):</span>
-                            <span className="font-mono font-bold text-amber-800">+₹{extra.toLocaleString('en-IN')}</span>
+                        {extraSummary.cleanItems.map((item, idx) => (
+                          <div key={item.id || idx} className="flex justify-between items-center text-amber-900 bg-amber-50/70 px-2 py-0.5 rounded font-medium">
+                            <span>{item.label}:</span>
+                            <span className="font-mono font-bold text-amber-800">+₹{item.amount.toLocaleString('en-IN')}</span>
                           </div>
-                        )}
+                        ))}
                         <div className="flex justify-between items-center text-xs font-bold text-slate-900 pt-1.5 border-t border-slate-200">
                           <span>New Net Payable Rent:</span>
                           <span className="font-mono text-sm text-[#173D35]">₹{netRent.toLocaleString('en-IN')}</span>
@@ -2549,7 +2470,7 @@ Ph:9448151878`;
                     const isDiscChanged = oldDisc !== newDisc;
 
                     const oldExtra = Number(bObj.extraCharge) || 0;
-                    const newExtra = Math.max(0, Number(editScheduleForm.extraCharge) || 0);
+                    const newExtra = summarizeExtraCharges(editScheduleForm.extraCharges).totalExtra;
                     const isExtraChanged = oldExtra !== newExtra;
 
                     const oldNet = bObj.totalAmount !== undefined
@@ -2697,16 +2618,16 @@ Ph:9448151878`;
                         </div>
                       )}
 
-                      {extra > 0 && (
-                        <div className="flex justify-between items-center text-xs text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
+                      {getBookingExtraCharges(selectedBooking).map((item, idx) => (
+                        <div key={item.id || idx} className="flex justify-between items-center text-xs text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
                           <span className="flex items-center gap-1 font-semibold">
-                            {formatExtraChargeLabel(selectedBooking)}:
+                            {item.label}:
                           </span>
                           <span className="font-mono font-bold text-amber-800">
-                            +₹{extra.toLocaleString('en-IN')}
+                            +₹{item.amount.toLocaleString('en-IN')}
                           </span>
                         </div>
-                      )}
+                      ))}
 
                       <div className="flex justify-between items-center text-sm font-bold text-slate-900 pt-1 border-t border-slate-200/60">
                         <span>Net Payable Rent:</span>
@@ -2822,8 +2743,7 @@ Ph:9448151878`;
                         rawDiscReason = '';
                       }
                       setCustomDiscountReason(rawDiscReason);
-                      setCustomExtraCharge(existingExtra);
-                      setCustomExtraChargeReason(bObj.extraChargeReason || '');
+                      setCustomExtraChargeRows(draftRowsFromBooking(selectedBooking));
                     }}
                     leftIcon={<Percent className="w-3.5 h-3.5 text-amber-600" />}
                   >
@@ -3108,7 +3028,8 @@ Ph:9448151878`;
                 } else {
                   computedDiscount = Math.min(effectiveBase, customDiscountVal);
                 }
-                const extraAmount = Math.max(0, Number(customExtraCharge) || 0);
+                const extraSummary = summarizeExtraCharges(customExtraChargeRows);
+                const extraAmount = extraSummary.totalExtra;
                 const newNetPayable = Math.max(0, effectiveBase - computedDiscount + extraAmount);
                 const newBalanceDue = Math.max(0, newNetPayable - paid);
 
@@ -3172,16 +3093,12 @@ Ph:9448151878`;
                           <span className="font-price">- ₹{computedDiscount.toLocaleString('en-IN')}</span>
                         </div>
                       )}
-                      {extraAmount > 0 && (
-                        <div className="flex justify-between items-center text-xs text-amber-800 font-semibold">
-                          <span>
-                            {customExtraChargeReason.trim()
-                              ? `Extra Charge (${customExtraChargeReason.trim()}):`
-                              : 'Extra Charge to Add:'}
-                          </span>
-                          <span className="font-price">+ ₹{extraAmount.toLocaleString('en-IN')}</span>
+                      {extraSummary.cleanItems.map((item, idx) => (
+                        <div key={item.id || idx} className="flex justify-between items-center text-xs text-amber-800 font-semibold">
+                          <span>{item.label}:</span>
+                          <span className="font-price">+ ₹{item.amount.toLocaleString('en-IN')}</span>
                         </div>
-                      )}
+                      ))}
                       <div className="flex justify-between items-center text-xs text-slate-900 font-semibold pt-2 border-t border-amber-200">
                         <span>New Net Payable Rent:</span>
                         <span className="font-price text-base text-amber-900">₹{newNetPayable.toLocaleString('en-IN')}</span>
@@ -3261,52 +3178,11 @@ Ph:9448151878`;
                 />
               </div>
 
-              {/* Extra Charge Section */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                <div className="flex items-center justify-between pb-1 border-b border-slate-200">
-                  <label className="text-xs font-bold text-slate-700 uppercase">Extra Charges (Add-ons / AC)</label>
-                  {(customExtraCharge > 0 || Number((discountBooking as any).extraCharge) > 0) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomExtraCharge(0);
-                        setCustomExtraChargeReason('');
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:text-rose-800 bg-white hover:bg-rose-50 border border-rose-200 px-2 py-0.5 rounded cursor-pointer transition-colors shadow-2xs"
-                      title="Delete and reset extra charge to ₹0"
-                    >
-                      <Trash2 className="w-3 h-3 text-rose-500" />
-                      <span>Delete / Remove Extra Charge</span>
-                    </button>
-                  )}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700 uppercase">Extra Charge (₹)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={customExtraCharge || ''}
-                      onChange={(e) => setCustomExtraCharge(Number(e.target.value))}
-                      placeholder="e.g. 3000 (0 if none)"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700 uppercase">
-                      Extra Charge Note / Reason (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={customExtraChargeReason}
-                      onChange={(e) => setCustomExtraChargeReason(e.target.value)}
-                      placeholder="e.g. Extra cleaning, late session (defaults to 'Extra Charge')"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
+              {/* Extra Charge Section (Multiple Itemized Charges) */}
+              <ExtraChargesEditor
+                items={customExtraChargeRows}
+                onChange={setCustomExtraChargeRows}
+              />
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <Button type="button" variant="outline" size="sm" onClick={() => setDiscountBooking(null)}>
@@ -3860,7 +3736,8 @@ Ph:9448151878`;
                     ? Math.round((baseRent * createForm.discountValue) / 100)
                     : Math.min(baseRent, createForm.discountValue)
                   : 0;
-                const extraAmount = Math.max(0, Number(createForm.extraCharge) || 0);
+                const extraSummary = summarizeExtraCharges(createForm.extraCharges);
+                const extraAmount = extraSummary.totalExtra;
                 const netRent = Math.max(0, baseRent - discAmount + extraAmount);
                 const advance = Number(createForm.advancePaid) || 0;
                 const balanceDue = Math.max(0, netRent - advance);
@@ -3923,37 +3800,11 @@ Ph:9448151878`;
                       </div>
                     )}
 
-                    {/* Extra Charge Section */}
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Extra Charge (₹)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            placeholder="e.g. 3000 (0 if none)"
-                            value={createForm.extraCharge || ''}
-                            onChange={(e) => setCreateForm({ ...createForm, extraCharge: Number(e.target.value) })}
-                            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] font-mono"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Extra Charge Reason (Optional)
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="e.g. Extra cleaning, late session (defaults to 'Extra Charge')"
-                            value={createForm.extraChargeReason}
-                            onChange={(e) => setCreateForm({ ...createForm, extraChargeReason: e.target.value })}
-                            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35]"
-                          />
-                        </div>
-                      </div>
-                    </div>
+                    {/* Extra Charge Section (Multiple Itemized Add-ons) */}
+                    <ExtraChargesEditor
+                      items={createForm.extraCharges}
+                      onChange={(items) => setCreateForm({ ...createForm, extraCharges: items })}
+                    />
 
                     {/* Financial Summary Breakdown */}
                     <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-xs">
@@ -3973,12 +3824,12 @@ Ph:9448151878`;
                           <span className="font-price">- ₹{discAmount.toLocaleString('en-IN')}</span>
                         </div>
                       )}
-                      {extraAmount > 0 && (
-                        <div className="flex justify-between items-center text-amber-700 font-semibold">
-                          <span>{createForm.extraChargeReason.trim() ? `Extra Charge (${createForm.extraChargeReason.trim()}):` : 'Extra Charge:'}</span>
-                          <span className="font-price">+ ₹{extraAmount.toLocaleString('en-IN')}</span>
+                      {extraSummary.cleanItems.map((item, idx) => (
+                        <div key={item.id || idx} className="flex justify-between items-center text-amber-700 font-semibold">
+                          <span>{item.label}:</span>
+                          <span className="font-price">+ ₹{item.amount.toLocaleString('en-IN')}</span>
                         </div>
-                      )}
+                      ))}
                       <div className="flex justify-between items-center pt-1 border-t border-slate-200 font-semibold">
                         <span className="text-slate-900">Net Payable Rent:</span>
                         <span className="text-slate-900 font-price text-sm">₹{netRent.toLocaleString('en-IN')}</span>

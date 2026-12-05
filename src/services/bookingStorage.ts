@@ -6,6 +6,7 @@ import {
   BookingStatus,
   AuditLogRecord,
   MaintenanceRecord,
+  ExtraChargeItem,
 } from '../types';
 import {
   getBookings,
@@ -127,6 +128,65 @@ export function getBookingPhones(booking: any): {
 
 export function getPreferredWhatsAppPhone(booking: any): string {
   return getBookingPhones(booking).whatsappTarget;
+}
+
+/**
+ * Normalizes a booking's extra charges into a list of line items, maintaining
+ * full backwards compatibility with legacy single `extraCharge` + `extraChargeReason`.
+ */
+export function getBookingExtraCharges(booking: any): ExtraChargeItem[] {
+  if (Array.isArray(booking?.extraCharges) && booking.extraCharges.length > 0) {
+    const cleanItems = booking.extraCharges
+      .map((item: any, idx: number) => ({
+        id: item?.id || `extra-${idx + 1}`,
+        label: String(item?.label || '').trim() || 'Extra Charge',
+        amount: Math.max(0, Number(item?.amount) || 0),
+      }))
+      .filter((item: ExtraChargeItem) => item.amount > 0);
+    if (cleanItems.length > 0) return cleanItems;
+  }
+
+  const singleAmt = Math.max(0, Number(booking?.extraCharge) || 0);
+  if (singleAmt > 0) {
+    return [
+      {
+        id: 'extra-1',
+        label: String(booking?.extraChargeReason || '').trim() || 'Extra Charge',
+        amount: singleAmt,
+      },
+    ];
+  }
+
+  return [];
+}
+
+/**
+ * Summarizes an array of form extra charge rows into aggregate fields + clean item array.
+ */
+export function summarizeExtraCharges(
+  items: { id?: string; label: string; amount: number | '' }[]
+): {
+  totalExtra: number;
+  summaryReason: string | undefined;
+  cleanItems: ExtraChargeItem[];
+} {
+  const cleanItems: ExtraChargeItem[] = (Array.isArray(items) ? items : [])
+    .map((item, idx) => ({
+      id: item?.id || `extra-${idx + 1}`,
+      label: String(item?.label || '').trim() || 'Extra Charge',
+      amount: Math.max(0, Number(item?.amount) || 0),
+    }))
+    .filter((item) => item.amount > 0);
+
+  const totalExtra = cleanItems.reduce((sum, item) => sum + item.amount, 0);
+  const summaryReason =
+    cleanItems.length > 0 ? cleanItems.map((item) => item.label).join(', ') : undefined;
+
+  return {
+    totalExtra,
+    summaryReason,
+    cleanItems,
+  };
 }
 
 export function trackBooking(query: string): BookingRequest | null {

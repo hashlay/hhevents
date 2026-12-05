@@ -19,6 +19,12 @@ export type ACOption = 'ac' | 'non_ac';
 export type TimeSlot = 'day' | 'evening' | 'morning' | 'full_day';
 export type EventType = 'wedding' | 'reception' | 'nikah' | 'cultural' | 'corporate' | 'family' | 'other';
 
+export interface ExtraChargeItem {
+  id?: string;
+  label: string;
+  amount: number;
+}
+
 export interface BookingRequest {
   id: string; // e.g. HH-2026-101
   customerName: string;
@@ -53,6 +59,7 @@ export interface BookingRequest {
   originalAmount?: number;
   extraCharge?: number;
   extraChargeReason?: string;
+  extraCharges?: ExtraChargeItem[];
 
   // Compatibility fields for existing forms/views
   applicantName?: string;
