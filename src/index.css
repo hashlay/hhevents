@@ -44,6 +44,7 @@
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
   }
 
   body {
@@ -54,7 +55,7 @@
     letter-spacing: -0.011em;
     background-color: #F5F1E8;
     color: #252525;
-    overflow-x: hidden;
+    overflow-x: clip;
     width: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

@@ -19,7 +19,9 @@ import {
   isSlotAvailable,
   getDayAvailabilitySummary,
   subscribeAvailability,
+  syncAvailabilityFromServer,
   isSlotBlockedByManager,
+  isSlotBookedPublic,
 } from '../../services/availabilityManager';
 import { getBookings, syncBookingsFromServer } from '../../services/storageService';
 import { BookingRequest } from '../../types';
@@ -144,6 +146,7 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
 
   useEffect(() => {
     let mounted = true;
+    syncAvailabilityFromServer().catch(() => {});
     syncBookingsFromServer()
       .then((fresh) => {
         if (mounted) setAllBookings(fresh);
@@ -155,47 +158,7 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
   }, []);
 
   const isSlotOccupiedByBooking = (hall: HallTarget, date: string, slot: SlotTarget) => {
-    return allBookings.some((b) => {
-      const isDate = b.date === date || b.eventDate === date;
-      if (!isDate) return false;
-      if (b.slot !== slot && (b as any).timeSlot !== slot) return false;
-      const st = (b.status || '').toUpperCase();
-      if (st === 'CANCELLED' || st === 'REJECTED') return false;
-
-      const rawHall = (b as any).hallSelection || b.hall || '';
-      const pkgId = (b.packageId || '').toLowerCase();
-      const pkgName = ((b as any).packageName || '').toLowerCase();
-      const resources: string[] = Array.isArray((b as any).occupiedResources) ? (b as any).occupiedResources : [];
-
-      const isFullCampus =
-        rawHall === 'both' ||
-        pkgId.includes('full') ||
-        pkgName.includes('full') ||
-        pkgName.includes('combined') ||
-        (resources.includes('gents_hall') && resources.includes('ladies_hall'));
-
-      const isHall1 =
-        rawHall === 'hall_1' ||
-        pkgId.includes('single') ||
-        pkgName.includes('gents') ||
-        resources.includes('gents_hall');
-
-      const isHall2 =
-        rawHall === 'hall_2' ||
-        pkgName.includes('ladies') ||
-        resources.includes('ladies_hall');
-
-      if (hall === 'both') {
-        return isFullCampus || isHall1 || isHall2;
-      }
-      if (hall === 'hall_1') {
-        return isFullCampus || isHall1;
-      }
-      if (hall === 'hall_2') {
-        return isFullCampus || isHall2;
-      }
-      return isFullCampus;
-    });
+    return isSlotBookedPublic(hall, date, slot, allBookings);
   };
 
   const isSelectedDatePast = selectedDate < todayStr;
@@ -411,13 +374,13 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
       </div>
 
       {/* Main Calendar Body */}
-      <div className="p-4 sm:p-6 space-y-6">
+      <div className="p-3 sm:p-6 space-y-5 sm:space-y-6">
         {/* Days of week header */}
         <div className="grid grid-cols-7 gap-1 sm:gap-2 text-center border-b border-[#E2DACB] pb-2">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => (
             <span
               key={d}
-              className={`text-[11px] font-bold uppercase tracking-wider ${
+              className={`text-[10px] sm:text-[11px] font-bold uppercase tracking-wider min-w-0 ${
                 i === 0 ? 'text-[#C9AA72]' : 'text-[#737373]'
               }`}
             >
@@ -427,10 +390,10 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
         </div>
 
         {/* Days grid */}
-        <div className="grid grid-cols-7 gap-1 sm:gap-2">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2 w-full">
           {/* Offset blank cells for first day of month */}
           {Array.from({ length: firstDayIndex }).map((_, i) => (
-            <div key={`blank-${i}`} className="min-h-[50px] sm:min-h-[64px] rounded-xl bg-[#FAF8F5]/40" />
+            <div key={`blank-${i}`} className="min-h-[52px] sm:min-h-[68px] rounded-xl bg-[#FAF8F5]/40" />
           ))}
 
           {/* Month days */}
@@ -445,15 +408,19 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
             const isDayManagerBlocked = isSlotBlockedByManager(activeHall, dateStr, 'day');
             const daySlotOpen = isPastDate && !allowPastDates
               ? false
-              : isSlotAvailable(activeHall, dateStr, 'day') && !isDayBooked;
+              : isSlotAvailable(activeHall, dateStr, 'day') && !isDayBooked && !isDayManagerBlocked;
 
             const isEveBooked = isSlotOccupiedByBooking(activeHall, dateStr, 'evening');
             const isEveManagerBlocked = isSlotBlockedByManager(activeHall, dateStr, 'evening');
             const eveSlotOpen = isPastDate && !allowPastDates
               ? false
-              : isSlotAvailable(activeHall, dateStr, 'evening') && !isEveBooked;
+              : isSlotAvailable(activeHall, dateStr, 'evening') && !isEveBooked && !isEveManagerBlocked;
 
-            const isBothBlockedByManager = (isDayManagerBlocked || !daySlotOpen) && (isEveManagerBlocked || !eveSlotOpen) && !isDayBooked && !isEveBooked;
+            const isBothBlockedByManager =
+              (isDayManagerBlocked || !daySlotOpen) &&
+              (isEveManagerBlocked || !eveSlotOpen) &&
+              !isDayBooked &&
+              !isEveBooked;
 
             const summary = isPastDate && !allowPastDates
               ? 'past'
@@ -471,20 +438,20 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
                 type="button"
                 disabled={isClickDisabled}
                 onClick={() => handleDateClick(dateStr)}
-                className={`min-h-[52px] sm:min-h-[68px] p-1 sm:p-2 rounded-xl text-left transition-all relative flex flex-col justify-between items-center sm:items-stretch border ${
+                className={`min-w-0 w-full overflow-hidden min-h-[52px] sm:min-h-[68px] p-1 sm:p-2 rounded-xl text-left transition-all relative flex flex-col justify-between items-center sm:items-stretch border ${
                   isPastDate && !allowPastDates
-                    ? 'bg-slate-100/70 border-slate-200/60 text-slate-300 cursor-not-allowed opacity-40 select-none shadow-none'
+                    ? 'bg-slate-100/70 border-slate-200/60 text-slate-300 cursor-not-allowed opacity-45 select-none shadow-none'
                     : isSelected
-                    ? 'bg-[#F5F1E8] border-[#C9AA72] shadow-sm ring-2 ring-[#C9AA72]/60 cursor-pointer'
+                    ? 'bg-[#173D35]/10 border-[#C9AA72] shadow-sm ring-2 ring-[#C9AA72]/70 cursor-pointer'
                     : summary === 'blocked'
-                    ? 'bg-amber-50/80 border-amber-300 hover:border-amber-400 cursor-pointer'
+                    ? 'bg-amber-50/90 border-amber-300 hover:border-amber-400 cursor-pointer'
                     : summary === 'unavailable'
-                    ? 'bg-rose-50/50 border-rose-200 hover:border-rose-300 cursor-pointer'
+                    ? 'bg-rose-50/90 border-rose-300 hover:border-rose-400 cursor-pointer'
                     : summary === 'partial'
                     ? 'bg-amber-50/40 border-amber-200 hover:border-amber-300 cursor-pointer'
                     : isPastDate && allowPastDates
                     ? 'bg-slate-50/80 border-slate-200 hover:border-[#D6CCA9] hover:bg-[#FAF8F5] cursor-pointer'
-                    : 'bg-white border-[#E2DACB] hover:border-[#D6CCA9] hover:bg-[#FAF8F5] cursor-pointer'
+                    : 'bg-emerald-50/50 border-emerald-200 hover:border-emerald-400 hover:bg-emerald-50/90 cursor-pointer'
                 }`}
                 aria-label={`${dateStr}: ${
                   isPastDate && !allowPastDates
@@ -501,7 +468,7 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
                 }`}
               >
                 {/* Day Number and Badges */}
-                <div className="flex items-center justify-between w-full">
+                <div className="flex items-center justify-between w-full min-w-0">
                   <span
                     className={`text-[11px] sm:text-xs font-bold leading-tight ${
                       isPastDate && !allowPastDates
@@ -511,10 +478,10 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
                         : summary === 'blocked'
                         ? 'text-amber-900 font-bold'
                         : summary === 'unavailable'
-                        ? 'text-rose-700'
+                        ? 'text-rose-800 font-bold'
                         : isPastDate && allowPastDates
                         ? 'text-slate-700'
-                        : 'text-[#252525]'
+                        : 'text-emerald-950'
                     }`}
                   >
                     {day}
@@ -525,7 +492,7 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
                     </span>
                   )}
                   {isToday && (
-                    <span className="sm:hidden w-1.5 h-1.5 rounded-full bg-[#C9AA72]" title="Today" />
+                    <span className="sm:hidden w-1.5 h-1.5 rounded-full bg-[#C9AA72] shrink-0" title="Today" />
                   )}
                   {isPastDate && allowPastDates && !isToday && (
                     <span className="hidden sm:inline text-[8.5px] font-medium text-slate-500 bg-slate-100 border border-slate-200 px-1 py-0.2 rounded">
@@ -536,7 +503,7 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
 
                 {/* Session status dots (Day dot, Evening dot) — Disabled for public past dates */}
                 {isPastDate && !allowPastDates ? (
-                  <div className="flex items-center gap-1 my-0.5 opacity-20">
+                  <div className="flex items-center gap-1 my-0.5 opacity-25">
                     <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-slate-300" />
                     <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-slate-300" />
                   </div>
@@ -567,12 +534,12 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
                 {isPastDate && !allowPastDates ? (
                   <>
                     <span className="text-[9px] font-medium text-slate-400 hidden sm:block">Past</span>
-                    <span className="text-[8px] font-medium text-slate-400 sm:hidden">&mdash;</span>
+                    <span className="text-[8px] font-medium text-slate-400 sm:hidden">Past</span>
                   </>
                 ) : (
                   <>
                     <span
-                      className={`text-[9px] font-bold leading-tight truncate max-w-full hidden sm:block ${
+                      className={`text-[9.5px] font-bold leading-tight truncate max-w-full hidden sm:block ${
                         summary === 'blocked'
                           ? 'text-amber-800'
                           : summary === 'unavailable'
@@ -595,7 +562,7 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
                         : 'Open'}
                     </span>
                     <span
-                      className={`sm:hidden text-[8px] font-bold leading-none ${
+                      className={`sm:hidden text-[8px] font-bold leading-none tracking-tight text-center w-full ${
                         summary === 'blocked'
                           ? 'text-amber-800'
                           : summary === 'unavailable'
@@ -605,7 +572,7 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
                           : 'text-emerald-700'
                       }`}
                     >
-                      {summary === 'blocked' ? '■' : summary === 'unavailable' ? '✕' : summary === 'partial' ? '½' : '✓'}
+                      {summary === 'blocked' ? 'Blocked' : summary === 'unavailable' ? 'Booked' : summary === 'partial' ? '1 Open' : 'Open'}
                     </span>
                   </>
                 )}
@@ -615,23 +582,23 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
         </div>
 
         {/* Legend */}
-        <div className="pt-3 border-t border-[#E2DACB] flex flex-wrap items-center justify-between gap-3 text-xs text-[#4A4A4A]">
-          <div className="flex items-center gap-3 sm:gap-4 text-[11px] sm:text-xs">
+        <div className="pt-3 border-t border-[#E2DACB] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#4A4A4A]">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-4 text-[11px] sm:text-xs">
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <span>Available</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+              <span className="font-semibold text-emerald-900">Available</span>
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400 ring-1 ring-amber-500/50" />
-              <span className="font-semibold text-amber-900">Blocked (Hold / Maintenance)</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
+              <span className="font-semibold text-rose-800">Booked</span>
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-              <span>Booked</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-400 ring-1 ring-amber-500/50 shrink-0" />
+              <span className="font-semibold text-amber-900">Blocked (Hold)</span>
             </span>
             <span className="flex items-center gap-1.5 opacity-60">
-              <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
-              <span>Past (Disabled)</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-slate-300 shrink-0" />
+              <span>Past</span>
             </span>
           </div>
           <span className="text-[10px] sm:text-[11px] text-[#737373]">
@@ -642,7 +609,7 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
         {/* =========================================================================
             STEP 3: CHOOSE SESSION SLOT & BOOK INSTANTLY
            ========================================================================= */}
-        <div className="p-5 sm:p-7 rounded-3xl bg-[#FAF8F5] border border-[#E2DACB] space-y-6 shadow-2xs">
+        <div className="p-3.5 sm:p-7 rounded-2xl sm:rounded-3xl bg-[#FAF8F5] border border-[#E2DACB] space-y-5 sm:space-y-6 shadow-2xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2DACB] pb-4">
             <div className="space-y-1">
               <span className="text-[11px] font-bold uppercase tracking-widest text-[#C9AA72] flex items-center gap-1.5">

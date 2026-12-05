@@ -833,9 +833,10 @@ apiRouter.delete("/packages/:id", requireAdminAuth, async (req, res) => {
 });
 apiRouter.get("/availability", async (req, res) => {
   const db = await getDb();
-  const activeBookings = db.bookings.filter(
-    (b) => b.status === "CONFIRMED" || b.status === "APPROVED" || b.status === "PENDING"
-  );
+  const activeBookings = db.bookings.filter((b) => {
+    const st = (b.status || "").toUpperCase();
+    return st !== "CANCELLED" && st !== "REJECTED";
+  });
   res.json({
     bookings: activeBookings.map((b) => ({
       id: b.id,
@@ -843,6 +844,9 @@ apiRouter.get("/availability", async (req, res) => {
       slot: b.slot,
       occupiedResources: b.occupiedResources,
       hallSelection: b.hallSelection,
+      hall: b.hall || b.hallSelection,
+      packageId: b.packageId,
+      packageName: b.packageName,
       status: b.status
     })),
     blackouts: db.availabilityBlackouts,

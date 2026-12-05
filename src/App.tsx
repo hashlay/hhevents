@@ -147,7 +147,7 @@ const AppContent: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F1E8] text-[#252525] selection:bg-[#F3E8D8] selection:text-[#173D35]">
+    <div className="min-h-screen flex flex-col bg-[#F5F1E8] text-[#252525] selection:bg-[#F3E8D8] selection:text-[#173D35] overflow-x-clip w-full max-w-full">
       <ToastContainer />
 
       {isAdminRoute && !isAdminLogin ? (
@@ -157,7 +157,7 @@ const AppContent: React.FC = () => {
       ) : (
         <>
           <Navbar currentPath={currentPath} navigate={navigate} />
-          <main className="flex-1 animate-in fade-in duration-300">
+          <main className="flex-1 animate-in fade-in duration-300 w-full max-w-full overflow-x-clip">
             {renderPublicRoute()}
           </main>
           <Footer navigate={navigate} />

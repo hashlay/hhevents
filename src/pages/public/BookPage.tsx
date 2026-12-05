@@ -38,6 +38,7 @@ import { saveBooking, getBookings, syncBookingsFromServer } from '../../services
 import {
   isSlotAvailable,
   isSlotBlockedByManager,
+  isSlotBookedPublic,
   syncAvailabilityFromServer,
   subscribeAvailability,
   HallTarget,
@@ -76,7 +77,12 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
   };
 
   const todayStr = formatDateKey(today.getFullYear(), today.getMonth(), today.getDate());
-  const defaultFutureDate = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
+  const defaultFutureDateObj = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
+  const defaultFutureDate = formatDateKey(
+    defaultFutureDateObj.getFullYear(),
+    defaultFutureDateObj.getMonth(),
+    defaultFutureDateObj.getDate()
+  );
 
   // Selections (strictly disallow past dates)
   const [date, setDate] = useState<string>(
@@ -90,7 +96,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
 
   // Live bookings & availability state
   const [allBookings, setAllBookings] = useState<BookingRequest[]>(getBookings());
-  const [, setAvailabilityTick] = useState(0);
+  const [availabilityTick, setAvailabilityTick] = useState(0);
   const [isMasterModalOpen, setIsMasterModalOpen] = useState(false);
 
   // Calendar month/year navigation state
@@ -156,55 +162,13 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
     };
   }, []);
 
-  // Helper to check if a slot is occupied by a reservation
+  // Helper to check if a slot is occupied by a reservation (uses public server availability + local fallback)
   const isSlotOccupiedByBooking = (
     hall: 'hall_1' | 'hall_2' | 'both',
     targetDate: string,
     targetSlot: SlotType
   ) => {
-    return allBookings.some((b) => {
-      const isDate = b.date === targetDate || b.eventDate === targetDate;
-      if (!isDate) return false;
-      if (b.slot !== targetSlot && (b as any).timeSlot !== targetSlot) return false;
-      const st = (b.status || '').toUpperCase();
-      if (st === 'CANCELLED' || st === 'REJECTED') return false;
-
-      const rawHall = (b as any).hallSelection || b.hall || '';
-      const pkgId = (b.packageId || '').toLowerCase();
-      const pkgName = ((b as any).packageName || '').toLowerCase();
-      const resources: string[] = Array.isArray((b as any).occupiedResources)
-        ? (b as any).occupiedResources
-        : [];
-
-      const isFullCampus =
-        rawHall === 'both' ||
-        pkgId.includes('full') ||
-        pkgName.includes('full') ||
-        pkgName.includes('combined') ||
-        (resources.includes('gents_hall') && resources.includes('ladies_hall'));
-
-      const isHall1 =
-        rawHall === 'hall_1' ||
-        pkgId.includes('single') ||
-        pkgName.includes('gents') ||
-        resources.includes('gents_hall');
-
-      const isHall2 =
-        rawHall === 'hall_2' ||
-        pkgName.includes('ladies') ||
-        resources.includes('ladies_hall');
-
-      if (hall === 'both') {
-        return isFullCampus || isHall1 || isHall2;
-      }
-      if (hall === 'hall_1') {
-        return isFullCampus || isHall1;
-      }
-      if (hall === 'hall_2') {
-        return isFullCampus || isHall2;
-      }
-      return isFullCampus;
-    });
+    return isSlotBookedPublic(hall, targetDate, targetSlot, allBookings);
   };
 
   const handleDateClick = (dateStr: string) => {
@@ -226,16 +190,17 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
 
   // If default future date happens to be occupied, find the first open date
   useEffect(() => {
-    if (allBookings.length > 0 && !paramDate) {
-      const isCurrentOccupied =
-        isSlotOccupiedByBooking(hallPreference, date, slot) ||
-        isSlotBlockedByManager(hallPreference, date, slot) ||
-        !isSlotAvailable(hallPreference, date, slot);
+    if (!paramDate) {
+      const isCurrentBooked = isSlotOccupiedByBooking(hallPreference, date, slot);
+      const isCurrentBlocked =
+        !isCurrentBooked &&
+        (isSlotBlockedByManager(hallPreference, date, slot) ||
+          !isSlotAvailable(hallPreference, date, slot));
 
-      if (isCurrentOccupied) {
+      if (isCurrentBooked || isCurrentBlocked) {
         const now = new Date();
-        for (let d = 1; d <= 45; d++) {
-          const testDateObj = new Date(now.getTime() + d * 86400000);
+        for (let d = 1; d <= 60; d++) {
+          const testDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
           const testDateStr = formatDateKey(
             testDateObj.getFullYear(),
             testDateObj.getMonth(),
@@ -247,12 +212,14 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
             !isSlotAvailable(hallPreference, testDateStr, slot);
           if (!occupied) {
             setDate(testDateStr);
+            setCalendarYear(testDateObj.getFullYear());
+            setCalendarMonth(testDateObj.getMonth());
             break;
           }
         }
       }
     }
-  }, [allBookings]);
+  }, [allBookings, availabilityTick]);
 
   // Customer Contact Fields
   const [customerName, setCustomerName] = useState('');
@@ -326,25 +293,28 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
   // Selected package reference
   const currentPackage = packages.find((p) => p.id === selectedPackageId) || packages[0];
 
-  // Sync hallPreference with package type
+  // Sync hallPreference when explicitly selecting a package in Step 2 (not overriding Step 1 wing filter)
   useEffect(() => {
-    if (currentPackage) {
+    if (currentStep !== 'date' && currentPackage) {
       if (currentPackage.id.includes('full')) {
         setHallPreference('both');
       } else if (currentPackage.acType === 'Dining Only') {
         setHallPreference('hall_1'); // Only occupies dining
       }
     }
-  }, [selectedPackageId, currentPackage]);
+  }, [selectedPackageId, currentPackage, currentStep]);
 
   // Re-check conflict on field changes
   useEffect(() => {
     if (date && slot) {
-      const hallToCheck = currentPackage
-        ? currentPackage.id.includes('full')
-          ? 'both'
-          : hallPreference
-        : hallPreference;
+      const hallToCheck =
+        currentStep === 'date'
+          ? hallPreference
+          : currentPackage
+          ? currentPackage.id.includes('full')
+            ? 'both'
+            : hallPreference
+          : hallPreference;
       if (date < todayStr) {
         setConflictReason(
           'Reservations cannot be made for past dates. Please pick today or an upcoming event date on the calendar.'
@@ -365,7 +335,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
         !isSlotAvailable(hallToCheck, date, slot);
       if (isBlocked) {
         setConflictReason(
-          `This venue space is marked unavailable (venue hold / maintenance) on ${date} for ${
+          `This venue space is blocked (venue hold / maintenance) on ${date} for ${
             slot === 'day' ? 'Day (Morning)' : 'Evening'
           } Session.`
         );
@@ -378,7 +348,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
         setConflictReason(null);
       }
     }
-  }, [date, slot, currentPackage, hallPreference, allBookings]);
+  }, [date, slot, currentStep, currentPackage, hallPreference, allBookings, availabilityTick]);
 
   // Revalidate coupon if package changes
   useEffect(() => {
@@ -474,11 +444,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
         showToast('Reservations cannot be made for past dates.', 'error');
         return;
       }
-      const hallToCheck = currentPackage
-        ? currentPackage.id.includes('full')
-          ? 'both'
-          : hallPreference
-        : hallPreference;
+      const hallToCheck = hallPreference;
       const isBooked = isSlotOccupiedByBooking(hallToCheck, date, slot);
       if (isBooked) {
         showToast(
@@ -504,6 +470,15 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
       if (conflictReason) {
         showToast(conflictReason, 'error');
         return;
+      }
+      // Auto-match default package to selected hall wing from Step 1 if needed
+      if (hallPreference !== 'both' && selectedPackageId.includes('full')) {
+        const matchingSinglePkg = packages.find(
+          (p) => !p.id.includes('full') && p.acType !== 'Dining Only'
+        );
+        if (matchingSinglePkg) {
+          setSelectedPackageId(matchingSinglePkg.id);
+        }
       }
       setCurrentStep('package');
     } else if (currentStep === 'package') {
@@ -646,19 +621,19 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
       </section>
 
       {/* Main Form Container */}
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 -mt-6">
+      <div className="max-w-5xl mx-auto px-2.5 sm:px-6 lg:px-8 -mt-6">
         {/* Step Progress Tracker */}
         {currentStep !== 'confirmation' && (
-          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E2DACB] shadow-2xs mb-8">
+          <div className="bg-white rounded-2xl p-3 sm:p-5 border border-[#E2DACB] shadow-2xs mb-5 sm:mb-8">
             <div className="flex items-center justify-between">
               {stepsList.map((s, idx) => {
                 const isPassed = currentStepIndex > idx;
                 const isCurrent = currentStep === s.id;
                 return (
-                  <div key={s.id} className="flex-1 flex items-center">
+                  <div key={s.id} className="flex-1 flex items-center min-w-0">
                     <div className="flex items-center gap-2">
                       <div
-                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
+                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all shrink-0 ${
                           isPassed
                             ? 'bg-emerald-600 text-white'
                             : isCurrent
@@ -669,7 +644,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                         {isPassed ? <Check className="w-3.5 h-3.5" /> : s.number}
                       </div>
                       <span
-                        className={`hidden md:block text-xs font-medium ${
+                        className={`hidden md:block text-xs font-medium truncate ${
                           isCurrent ? 'font-bold text-[#252525]' : 'text-slate-500'
                         }`}
                       >
@@ -678,7 +653,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                     </div>
                     {idx < stepsList.length - 1 && (
                       <div
-                        className={`flex-1 h-0.5 mx-2 sm:mx-4 ${
+                        className={`flex-1 h-0.5 mx-1.5 sm:mx-4 ${
                           isPassed ? 'bg-emerald-500' : 'bg-slate-200'
                         }`}
                       />
@@ -692,12 +667,12 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
 
         {/* STEP 1: DATE & SESSION SLOT WITH INTERACTIVE AVAILABILITY CALENDAR */}
         {currentStep === 'date' && (
-          <div className="bg-white rounded-3xl p-5 sm:p-9 border border-[#E2DACB] shadow-sm space-y-7 animate-in fade-in">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-8 lg:p-9 border border-[#E2DACB] shadow-sm space-y-5 sm:space-y-7 animate-in fade-in">
             {/* Step Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2DACB] pb-5">
-              <div className="space-y-1">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2DACB] pb-4 sm:pb-5">
+              <div className="space-y-1 min-w-0">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#C9AA72]">Step 1 of 5</span>
-                <h2 className="text-2xl sm:text-3xl font-bold text-[#173D35] font-serif-heading">
+                <h2 className="text-xl sm:text-3xl font-bold text-[#173D35] font-serif-heading">
                   Select Event Date &amp; Session Slot
                 </h2>
                 <p className="text-xs text-[#4A4A4A]">
@@ -709,17 +684,17 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
               <button
                 type="button"
                 onClick={() => setIsMasterModalOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#FAF8F5] hover:bg-[#F5F1E8] border border-[#E2DACB] hover:border-[#C9AA72] text-[#173D35] text-xs font-bold transition-all shadow-2xs self-start sm:self-auto cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl sm:rounded-2xl bg-[#FAF8F5] hover:bg-[#F5F1E8] border border-[#E2DACB] hover:border-[#C9AA72] text-[#173D35] text-xs font-bold transition-all shadow-2xs w-full sm:w-auto shrink-0 cursor-pointer"
                 title="Open Master Schedule Modal"
               >
-                <Eye className="w-4 h-4 text-[#C9AA72]" />
+                <Eye className="w-4 h-4 text-[#C9AA72] shrink-0" />
                 <span>View Master Schedule</span>
               </button>
             </div>
 
             {/* 1. SESSION SLOT SELECTION */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col xs:flex-row xs:items-center justify-between gap-1">
                 <label className="text-xs font-bold uppercase tracking-wide text-slate-700 block">
                   1. Choose Session Slot
                 </label>
@@ -727,7 +702,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                   Schedule: {OFFICIAL_TARIFF_SCHEDULE}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 {TIMING_SLOTS.map((s) => {
                   const isSelected = slot === s.id;
                   return (
@@ -735,17 +710,17 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                       key={s.id}
                       type="button"
                       onClick={() => setSlot(s.id as SlotType)}
-                      className={`p-4 sm:p-5 rounded-2xl border text-left transition-all cursor-pointer relative flex flex-col justify-between ${
+                      className={`p-3.5 sm:p-5 rounded-2xl border text-left transition-all cursor-pointer relative flex flex-col justify-between min-w-0 ${
                         isSelected
                           ? 'border-[#173D35] bg-[#173D35] text-white shadow-md ring-2 ring-[#C9AA72]'
                           : 'border-[#E2DACB] hover:border-[#C9AA72] bg-white hover:bg-[#FAF8F5] text-[#252525]'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-3 mb-2">
-                        <div>
+                      <div className="flex items-start justify-between gap-2 mb-1.5">
+                        <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <Clock className={`w-4 h-4 ${isSelected ? 'text-[#D9C194]' : 'text-[#C9AA72]'}`} />
-                            <span className="font-bold text-base font-serif-heading">{s.label}</span>
+                            <Clock className={`w-4 h-4 shrink-0 ${isSelected ? 'text-[#D9C194]' : 'text-[#C9AA72]'}`} />
+                            <span className="font-bold text-sm sm:text-base font-serif-heading">{s.label}</span>
                           </div>
                           <span
                             className={`text-xs font-mono font-bold mt-1 inline-block ${
@@ -756,7 +731,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                           </span>
                         </div>
                         {isSelected && (
-                          <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#C9AA72] text-[#173D35]">
+                          <span className="text-[9.5px] sm:text-[10px] font-bold uppercase px-2 sm:px-2.5 py-0.5 rounded-full bg-[#C9AA72] text-[#173D35] shrink-0">
                             Active Slot
                           </span>
                         )}
@@ -773,15 +748,15 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
             </div>
 
             {/* 2. VENUE SPACE AVAILABILITY FILTER */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-1">
               <label className="text-xs font-bold uppercase tracking-wide text-slate-700 block">
                 2. Venue Space Availability
               </label>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full md:w-auto">
                 <button
                   type="button"
                   onClick={() => setHallPreference('both')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${
                     hallPreference === 'both'
                       ? 'bg-[#173D35] text-white shadow-xs ring-1 ring-[#C9AA72]'
                       : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
@@ -789,39 +764,43 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                 >
                   Combined Hall (Full Campus)
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setHallPreference('hall_1')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    hallPreference === 'hall_1'
-                      ? 'bg-[#173D35] text-white shadow-xs ring-1 ring-[#C9AA72]'
-                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  Hall 1 (Gents Wing)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHallPreference('hall_2')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    hallPreference === 'hall_2'
-                      ? 'bg-[#173D35] text-white shadow-xs ring-1 ring-[#C9AA72]'
-                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  Hall 2 (Ladies Wing)
-                </button>
+                <div className="grid grid-cols-2 sm:contents gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHallPreference('hall_1')}
+                    className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${
+                      hallPreference === 'hall_1'
+                        ? 'bg-[#173D35] text-white shadow-xs ring-1 ring-[#C9AA72]'
+                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    Hall 1 (Gents Wing)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHallPreference('hall_2')}
+                    className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${
+                      hallPreference === 'hall_2'
+                        ? 'bg-[#173D35] text-white shadow-xs ring-1 ring-[#C9AA72]'
+                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    Hall 2 (Ladies Wing)
+                  </button>
+                </div>
               </div>
             </div>
 
             {/* 3. INTERACTIVE MONTH AVAILABILITY CALENDAR */}
-            <div className="bg-[#FAF8F5] rounded-3xl p-4 sm:p-7 border border-[#E2DACB] space-y-5">
+            <div className="bg-[#FAF8F5] rounded-2xl sm:rounded-3xl p-2.5 sm:p-6 lg:p-7 border border-[#E2DACB] space-y-4 sm:space-y-5 overflow-hidden">
               {/* Calendar Month Header & Controls */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2DACB] pb-4">
-                <div className="space-y-0.5">
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-[#C9AA72] flex items-center gap-1.5">
-                    <CalendarIcon className="w-3.5 h-3.5" />
-                    Month Availability for {slot === 'day' ? 'Day Session (10 AM – 3 PM)' : 'Evening Session (6 PM – 10 PM)'}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2DACB] pb-3.5 sm:pb-4">
+                <div className="space-y-0.5 min-w-0">
+                  <span className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest text-[#C9AA72] flex items-center gap-1.5">
+                    <CalendarIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      Month Availability &bull; {slot === 'day' ? 'Day (10 AM–3 PM)' : 'Evening (6 PM–10 PM)'}
+                    </span>
                   </span>
                   <h3 className="text-xl sm:text-2xl font-bold text-[#173D35] font-serif-heading">
                     {monthNames[calendarMonth]} {calendarYear}
@@ -829,12 +808,12 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                 </div>
 
                 {/* Month Navigation Controls */}
-                <div className="flex items-center gap-2 self-start sm:self-auto">
+                <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={handlePrevMonth}
                     disabled={!canGoPrev}
-                    className={`p-2 rounded-xl border border-[#E2DACB] transition-colors ${
+                    className={`p-2 rounded-xl border border-[#E2DACB] transition-colors shrink-0 ${
                       canGoPrev
                         ? 'bg-white hover:bg-[#EDE6D8] text-[#252525] cursor-pointer'
                         : 'bg-slate-100 text-slate-300 border-slate-200 cursor-not-allowed opacity-40'
@@ -848,7 +827,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                   <button
                     type="button"
                     onClick={handleCurrentMonth}
-                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#EDE6D8] text-xs text-[#173D35] border border-[#E2DACB] transition-colors font-bold cursor-pointer shadow-2xs"
+                    className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-white hover:bg-[#EDE6D8] text-xs text-[#173D35] border border-[#E2DACB] transition-colors font-bold cursor-pointer shadow-2xs text-center"
                   >
                     Current Month
                   </button>
@@ -856,7 +835,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                   <button
                     type="button"
                     onClick={handleNextMonth}
-                    className="p-2 rounded-xl bg-white hover:bg-[#EDE6D8] text-[#252525] border border-[#E2DACB] transition-colors cursor-pointer"
+                    className="p-2 rounded-xl bg-white hover:bg-[#EDE6D8] text-[#252525] border border-[#E2DACB] transition-colors cursor-pointer shrink-0"
                     aria-label="Next Month"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -869,7 +848,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                 {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => (
                   <span
                     key={d}
-                    className={`text-[11px] font-bold uppercase tracking-wider ${
+                    className={`text-[10px] sm:text-[11px] font-bold uppercase tracking-wider min-w-0 ${
                       i === 0 ? 'text-[#C9AA72]' : 'text-[#737373]'
                     }`}
                   >
@@ -879,10 +858,10 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
               </div>
 
               {/* Month Days Grid */}
-              <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5">
+              <div className="grid grid-cols-7 gap-1 sm:gap-2.5 w-full">
                 {/* Empty cells before first day */}
                 {Array.from({ length: firstDayIndex }).map((_, i) => (
-                  <div key={`blank-${i}`} className="min-h-[56px] sm:min-h-[72px] rounded-2xl bg-white/40 border border-transparent" />
+                  <div key={`blank-${i}`} className="min-h-[54px] sm:min-h-[72px] rounded-xl sm:rounded-2xl bg-white/40 border border-transparent" />
                 ))}
 
                 {/* Day cells */}
@@ -891,44 +870,51 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                   const dateStr = formatDateKey(calendarYear, calendarMonth, day);
                   const isPast = dateStr < todayStr;
                   const isToday = dateStr === todayStr;
-                  const isSelected = date === dateStr && !isPast;
 
                   const isBooked = isSlotOccupiedByBooking(hallPreference, dateStr, slot);
                   const isBlocked =
-                    isSlotBlockedByManager(hallPreference, dateStr, slot) ||
-                    !isSlotAvailable(hallPreference, dateStr, slot);
+                    !isBooked &&
+                    (isSlotBlockedByManager(hallPreference, dateStr, slot) ||
+                      !isSlotAvailable(hallPreference, dateStr, slot));
                   const isAvailable = !isPast && !isBooked && !isBlocked;
+                  const isSelected = date === dateStr && isAvailable;
 
                   let cellBg = 'bg-white border-[#E2DACB] text-[#252525]';
                   let statusBadge = 'Available';
+                  let mobileLabel = 'Open';
                   let statusColor = 'text-emerald-700';
                   let dotColor = 'bg-emerald-500';
 
                   if (isPast) {
-                    cellBg = 'bg-slate-100/70 border-slate-200/60 text-slate-300 cursor-not-allowed opacity-40 select-none';
+                    cellBg = 'bg-slate-100/70 border-slate-200/60 text-slate-300 cursor-not-allowed opacity-45 select-none';
                     statusBadge = 'Past';
+                    mobileLabel = 'Past';
                     statusColor = 'text-slate-400';
                     dotColor = 'bg-slate-300';
                   } else if (isSelected) {
                     cellBg = 'bg-[#173D35] border-[#173D35] text-white shadow-md ring-2 ring-[#C9AA72] cursor-pointer';
                     statusBadge = 'Selected';
+                    mobileLabel = 'Picked';
                     statusColor = 'text-[#D9C194]';
                     dotColor = 'bg-[#C9AA72]';
                   } else if (isBooked) {
-                    cellBg = 'bg-rose-50/90 border-rose-300 text-rose-800 cursor-not-allowed shadow-none';
+                    cellBg = 'bg-rose-50/95 border-rose-300 text-rose-900 cursor-not-allowed shadow-none';
                     statusBadge = 'Booked';
-                    statusColor = 'text-rose-700';
+                    mobileLabel = 'Booked';
+                    statusColor = 'text-rose-700 font-bold';
                     dotColor = 'bg-rose-500';
                   } else if (isBlocked) {
-                    cellBg = 'bg-amber-50/90 border-amber-300 text-amber-950 cursor-not-allowed shadow-none';
+                    cellBg = 'bg-amber-50/95 border-amber-300 text-amber-950 cursor-not-allowed shadow-none';
                     statusBadge = 'Blocked';
+                    mobileLabel = 'Blocked';
                     statusColor = 'text-amber-800 font-bold';
                     dotColor = 'bg-amber-400 ring-1 ring-amber-500/50';
                   } else {
-                    // Available
-                    cellBg = 'bg-emerald-50/70 border-emerald-300 hover:border-emerald-500 hover:bg-emerald-100/90 text-emerald-950 cursor-pointer shadow-xs';
+                    // Available -> Green
+                    cellBg = 'bg-emerald-50/80 border-emerald-300 hover:border-emerald-500 hover:bg-emerald-100/90 text-emerald-950 cursor-pointer shadow-xs';
                     statusBadge = 'Available';
-                    statusColor = 'text-emerald-700';
+                    mobileLabel = 'Open';
+                    statusColor = 'text-emerald-700 font-bold';
                     dotColor = 'bg-emerald-500';
                   }
 
@@ -938,7 +924,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                       type="button"
                       disabled={isPast || isBooked || isBlocked}
                       onClick={() => handleDateClick(dateStr)}
-                      className={`min-h-[56px] sm:min-h-[72px] p-1.5 sm:p-2.5 rounded-2xl text-left transition-all relative flex flex-col justify-between items-stretch border ${cellBg}`}
+                      className={`min-w-0 w-full overflow-hidden min-h-[54px] sm:min-h-[72px] p-1 sm:p-2.5 rounded-xl sm:rounded-2xl text-left transition-all relative flex flex-col justify-between items-stretch border ${cellBg}`}
                       title={
                         isPast
                           ? 'Past Date (Disabled)'
@@ -949,8 +935,8 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                           : `Available for ${slot === 'day' ? 'Day (Morning)' : 'Evening'} Session (Click to Select)`
                       }
                     >
-                      {/* Top row: day number & today / selected badge */}
-                      <div className="flex items-center justify-between w-full">
+                      {/* Top row: day number & indicator */}
+                      <div className="flex items-center justify-between w-full min-w-0 gap-0.5">
                         <span
                           className={`text-xs sm:text-sm font-bold leading-none ${
                             isSelected
@@ -966,28 +952,48 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                         >
                           {day}
                         </span>
+                        {/* Desktop Today / Selected badge */}
                         {isToday && !isSelected && (
-                          <span className="text-[9px] font-bold text-[#173D35] bg-[#C9AA72]/20 border border-[#C9AA72] px-1 py-0.2 rounded">
+                          <span className="hidden sm:inline-block text-[9px] font-bold text-[#173D35] bg-[#C9AA72]/20 border border-[#C9AA72] px-1 py-0.2 rounded shrink-0">
                             Today
                           </span>
                         )}
                         {isSelected && (
-                          <span className="text-[9px] font-bold text-[#173D35] bg-[#C9AA72] px-1.5 py-0.2 rounded-full">
+                          <span className="text-[8.5px] sm:text-[9px] font-bold text-[#173D35] bg-[#C9AA72] px-1 sm:px-1.5 py-0.2 rounded-full shrink-0 leading-tight">
                             ✓
                           </span>
                         )}
+                        {/* Mobile concise status dot in top-right (never overflows) */}
+                        {!isSelected && (
+                          <span
+                            className={`sm:hidden w-1.5 h-1.5 rounded-full shrink-0 ${dotColor} ${
+                              isToday ? 'ring-2 ring-[#C9AA72]' : ''
+                            }`}
+                          />
+                        )}
                       </div>
 
-                      {/* Bottom row: session dot + status label */}
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
-                        <span
-                          className={`text-[9.5px] sm:text-[10.5px] font-bold truncate leading-tight ${
-                            isSelected ? 'text-white/90' : statusColor
+                      {/* Bottom row: clean desktop dot+label, crisp non-truncated mobile label */}
+                      <div className="w-full min-w-0 mt-1">
+                        {/* Desktop & Tablet (>= 640px) */}
+                        <div className="hidden sm:flex items-center gap-1.5 min-w-0">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
+                          <span
+                            className={`text-[10.5px] font-bold truncate leading-tight ${
+                              isSelected ? 'text-white/95' : statusColor
+                            }`}
+                          >
+                            {statusBadge}
+                          </span>
+                        </div>
+                        {/* Mobile (< 640px) — fits cleanly without ellipsis */}
+                        <div
+                          className={`sm:hidden text-[8px] font-bold tracking-tight leading-none text-center truncate w-full ${
+                            isSelected ? 'text-[#D9C194]' : statusColor
                           }`}
                         >
-                          {statusBadge}
-                        </span>
+                          {mobileLabel}
+                        </div>
                       </div>
                     </button>
                   );
@@ -995,26 +1001,26 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
               </div>
 
               {/* Color Legend */}
-              <div className="pt-4 border-t border-[#E2DACB] flex flex-wrap items-center justify-between gap-4 text-xs">
-                <div className="flex flex-wrap items-center gap-3 sm:gap-5 text-[11px] sm:text-xs">
+              <div className="pt-3.5 sm:pt-4 border-t border-[#E2DACB] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-x-3 gap-y-2 sm:gap-5 text-[11px] sm:text-xs">
                   <span className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-                    <span className="font-semibold text-emerald-950">Available (Selectable)</span>
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400 ring-1 ring-amber-500/50 shrink-0" />
-                    <span className="font-semibold text-amber-950">Blocked (Hold / Maintenance)</span>
+                    <span className="font-semibold text-emerald-950">Available (Open)</span>
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
                     <span className="font-semibold text-rose-900">Booked (Reserved)</span>
                   </span>
-                  <span className="flex items-center gap-1.5 opacity-50">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400 ring-1 ring-amber-500/50 shrink-0" />
+                    <span className="font-semibold text-amber-950">Blocked (Hold)</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 opacity-55">
                     <span className="w-2.5 h-2.5 rounded-full bg-slate-300 shrink-0" />
                     <span className="text-slate-600">Past (Disabled)</span>
                   </span>
                 </div>
-                <span className="text-[10px] sm:text-[11px] text-[#737373]">
+                <span className="text-[10.5px] sm:text-[11px] text-[#737373]">
                   Live slot status:{' '}
                   <strong className="text-[#173D35]">
                     {slot === 'day' ? 'Day (Morning) Session' : 'Evening Session'}
@@ -1128,11 +1134,11 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
 
         {/* STEP 2: SELECT OFFICIAL PACKAGE */}
         {currentStep === 'package' && (
-          <div className="bg-white rounded-3xl p-6 sm:p-10 border border-[#E2DACB] shadow-sm space-y-8 animate-in fade-in">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 lg:p-10 border border-[#E2DACB] shadow-sm space-y-6 sm:space-y-8 animate-in fade-in">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="space-y-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#C9AA72]">Step 2 of 5</span>
-                <h2 className="text-2xl font-bold text-[#252525] font-serif-heading">
+                <h2 className="text-xl sm:text-2xl font-bold text-[#252525] font-serif-heading">
                   Choose Your Hall Package
                 </h2>
                 <p className="text-xs text-[#4A4A4A]">
@@ -1217,10 +1223,10 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
 
         {/* STEP 3: SPACE & LAYOUT CONFIGURATION */}
         {currentStep === 'space' && (
-          <div className="bg-white rounded-3xl p-6 sm:p-10 border border-[#E2DACB] shadow-sm space-y-8 animate-in fade-in">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 lg:p-10 border border-[#E2DACB] shadow-sm space-y-6 sm:space-y-8 animate-in fade-in">
             <div className="space-y-1">
               <span className="text-xs font-bold uppercase tracking-wider text-[#C9AA72]">Step 3 of 5</span>
-              <h2 className="text-2xl font-bold text-[#252525] font-serif-heading">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#252525] font-serif-heading">
                 Physical Space &amp; Layout Assignment
               </h2>
               <p className="text-xs text-[#4A4A4A]">
@@ -1325,10 +1331,10 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
 
         {/* STEP 4: HOST DETAILS */}
         {currentStep === 'details' && (
-          <div className="bg-white rounded-3xl p-6 sm:p-10 border border-[#E2DACB] shadow-sm space-y-8 animate-in fade-in">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 lg:p-10 border border-[#E2DACB] shadow-sm space-y-6 sm:space-y-8 animate-in fade-in">
             <div className="space-y-1">
               <span className="text-xs font-bold uppercase tracking-wider text-[#C9AA72]">Step 4 of 5</span>
-              <h2 className="text-2xl font-bold text-[#252525] font-serif-heading">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#252525] font-serif-heading">
                 Enter Host &amp; Contact Details
               </h2>
               <p className="text-xs text-[#4A4A4A]">
@@ -1437,10 +1443,10 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
 
         {/* STEP 5: REVIEW & SUMMARY */}
         {currentStep === 'summary' && (
-          <form onSubmit={handleSubmitBooking} className="bg-white rounded-3xl p-6 sm:p-10 border border-[#E2DACB] shadow-sm space-y-8 animate-in fade-in">
+          <form onSubmit={handleSubmitBooking} className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 lg:p-10 border border-[#E2DACB] shadow-sm space-y-6 sm:space-y-8 animate-in fade-in">
             <div className="space-y-1">
               <span className="text-xs font-bold uppercase tracking-wider text-[#C9AA72]">Step 5 of 5</span>
-              <h2 className="text-2xl font-bold text-[#252525] font-serif-heading">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#252525] font-serif-heading">
                 Review Reservation Request
               </h2>
               <p className="text-xs text-[#4A4A4A]">
@@ -1449,21 +1455,31 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
             </div>
 
             {/* Summary Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-6 rounded-3xl bg-[#FAF8F5] border border-[#E2DACB]">
-              <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-[#FAF8F5] border border-[#E2DACB]">
+              <div className="space-y-3 min-w-0">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-[#C9AA72]">Event &amp; Hall Details</h4>
                 <div className="space-y-1.5 text-xs">
-                  <div className="flex justify-between py-1 border-b border-slate-200">
-                    <span className="text-slate-500">Package:</span>
-                    <strong className="text-slate-900">{currentPackage?.name}</strong>
+                  <div className="flex justify-between gap-2 py-1 border-b border-slate-200">
+                    <span className="text-slate-500 shrink-0">Package:</span>
+                    <strong className="text-slate-900 text-right">{currentPackage?.name}</strong>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-slate-200">
-                    <span className="text-slate-500">Date:</span>
-                    <strong className="text-slate-900 font-mono">{date}</strong>
+                  <div className="flex justify-between gap-2 py-1 border-b border-slate-200">
+                    <span className="text-slate-500 shrink-0">Wing / Space:</span>
+                    <strong className="text-[#173D35] text-right">
+                      {hallPreference === 'both'
+                        ? 'Combined Campus (Full Hall)'
+                        : hallPreference === 'hall_2'
+                        ? 'Hall 2 (Ladies Wing)'
+                        : 'Hall 1 (Gents Wing)'}
+                    </strong>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-slate-200">
-                    <span className="text-slate-500">Session Slot:</span>
-                    <strong className="text-slate-900">{slot === 'day' ? 'Day (10:00 AM – 3:00 PM)' : 'Evening (6:00 PM – 10:00 PM)'}</strong>
+                  <div className="flex justify-between gap-2 py-1 border-b border-slate-200">
+                    <span className="text-slate-500 shrink-0">Date:</span>
+                    <strong className="text-slate-900 font-mono text-right">{date}</strong>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1 border-b border-slate-200">
+                    <span className="text-slate-500 shrink-0">Session Slot:</span>
+                    <strong className="text-slate-900 text-right">{slot === 'day' ? 'Day (10:00 AM – 3:00 PM)' : 'Evening (6:00 PM – 10:00 PM)'}</strong>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-200">
                     <span className="text-slate-500">Climate:</span>

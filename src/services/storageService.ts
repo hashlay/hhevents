@@ -10,7 +10,7 @@ import {
 } from '../types';
 import { VENUE_ADMIN_INFO } from '../config/managerCredentials';
 import { INITIAL_AUDIT_LOGS } from './hallData';
-import { isSlotAvailable } from './availabilityManager';
+import { isSlotAvailable, isSlotBookedPublic, isSlotBlockedByManager } from './availabilityManager';
 
 const BOOKINGS_KEY = 'hh_events_bookings_v5';
 const AVAILABILITY_OVERRIDES_KEY = 'hh_events_availability_overrides_v5';
@@ -469,12 +469,26 @@ export function checkSlotAvailability(
       };
     }
 
-    // Also respect public slot availability
+    // Check existing bookings from public availability cache first so booked dates report as booked
+    const bookingsList = getBookings();
+    if (isSlotBookedPublic(hall as any, date, slot, bookingsList)) {
+      const hallName = hall === 'hall_1' ? 'Hall 1 (Gents Wing)' : hall === 'hall_2' ? 'Hall 2 (Ladies Wing)' : 'Combined Hall';
+      const slotName = slot === 'day' ? 'Day Session (10:00 AM – 3:00 PM)' : 'Evening Session (6:00 PM – 10:00 PM)';
+      const msg = `${hallName} is already booked for ${slotName} on ${date}.`;
+      return {
+        available: false,
+        conflictReason: msg,
+        reason: msg,
+      };
+    }
+
+    // Check manager blackouts / holds / maintenance
+    const managerBlocked = isSlotBlockedByManager(hall as any, date, slot);
     const managerOpen = isSlotAvailable(hall, date, slot);
-    if (!managerOpen) {
+    if (managerBlocked || !managerOpen) {
       const hallName = hall === 'hall_1' ? 'Hall 1' : hall === 'hall_2' ? 'Hall 2' : 'Combined Hall';
       const slotName = slot === 'day' ? 'Day Session (10:00 AM – 3:00 PM)' : 'Evening Session (6:00 PM – 10:00 PM)';
-      const msg = `${hallName} is marked Unavailable for ${slotName} on ${date}.`;
+      const msg = `${hallName} is marked blocked (hold / maintenance) for ${slotName} on ${date}.`;
       return {
         available: false,
         conflictReason: msg,

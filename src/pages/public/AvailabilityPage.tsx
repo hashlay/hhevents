@@ -39,10 +39,10 @@ export const AvailabilityPage: React.FC<AvailabilityPageProps> = ({ navigate }) 
       </section>
 
       {/* Main Calendar Section */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8 items-start">
+      <section className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 lg:gap-8 items-start">
           {/* Calendar Main Column */}
-          <div className="lg:col-span-3 space-y-6">
+          <div className="lg:col-span-3 space-y-6 min-w-0">
             <AvailabilityCalendar
               selectedDate={selectedDate}
               onSelectDate={(d) => setSelectedDate(d)}
@@ -52,7 +52,7 @@ export const AvailabilityPage: React.FC<AvailabilityPageProps> = ({ navigate }) 
             />
 
             {/* Shift hours card */}
-            <div className="p-6 bg-white rounded-3xl border border-[#E2DACB] shadow-2xs grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
+            <div className="p-4 sm:p-6 bg-white rounded-2xl sm:rounded-3xl border border-[#E2DACB] shadow-2xs grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 text-xs">
               <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E2DACB] space-y-1">
                 <span className="text-xs font-bold text-[#C9AA72] block uppercase tracking-wider">
                   Day Session

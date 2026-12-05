@@ -85,7 +85,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ navigate }) => {
               <p className="text-base sm:text-lg text-[#4A4A4A] leading-relaxed">
                 Explore the authentic photographs of H H Events &amp; Conventions in Panemangalore — showcasing our building exterior, event halls, and covered dining wings.
               </p>
-              <div className="pt-1 flex items-center gap-3 text-xs text-[#4A4A4A] font-semibold">
+              <div className="pt-1 flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-[#4A4A4A] font-semibold">
                 <span className="bg-[#F5F1E8] text-[#173D35] px-3.5 py-1 rounded-full border border-[#E2DACB]">
                   Authentic Venue Imagery
                 </span>

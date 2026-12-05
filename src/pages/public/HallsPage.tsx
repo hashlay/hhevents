@@ -88,7 +88,7 @@ export const HallsPage: React.FC<HallsPageProps> = ({ navigate }) => {
                 className="bg-white rounded-3xl border border-[#E2DACB] overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col lg:flex-row"
               >
                 {/* Visual Image */}
-                <div className="lg:w-1/2 relative bg-[#FAF8F5] min-h-[320px] lg:min-h-full flex items-center justify-center overflow-hidden">
+                <div className="lg:w-1/2 relative bg-[#FAF8F5] min-h-[240px] sm:min-h-[320px] lg:min-h-full flex items-center justify-center overflow-hidden">
                   <img
                     src={hallPhoto || (isHall1 ? VENUE_DEFAULT_ASSETS.hallBlackGold : VENUE_DEFAULT_ASSETS.hallYellow)}
                     alt={`${hall.name} - ${isHall1 ? 'Black & Gold Seating Arrangement' : 'Yellow Seating Arrangement'}`}

@@ -231,18 +231,18 @@ export const TrackBookingPage: React.FC<{ navigate: (path: string) => void }> = 
           )}
 
           {booking && (
-            <div id="printable-track-summary" className="bg-white rounded-3xl p-6 sm:p-10 border border-[#E2DACB] shadow-md space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E2DACB] pb-6">
-                <div>
+            <div id="printable-track-summary" className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 lg:p-10 border border-[#E2DACB] shadow-md space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E2DACB] pb-5 sm:pb-6">
+                <div className="min-w-0">
                   <span className="text-xs text-[#737373] uppercase tracking-wider block">Reservation Reference</span>
-                  <h3 className="text-2xl font-bold font-mono text-[#252525] mt-0.5">
+                  <h3 className="text-xl sm:text-2xl font-bold font-mono text-[#252525] mt-0.5 break-all">
                     {booking.id}
                   </h3>
                 </div>
                 <div>{getStatusBadge(booking.status)}</div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 text-xs">
                 <div>
                   <span className="text-[#737373] block uppercase">Host Name</span>
                   <span className="font-bold text-[#252525] text-sm">{booking.customerName}</span>

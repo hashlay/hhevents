@@ -28,13 +28,38 @@ export interface BlackoutEntry {
   notes?: string;
 }
 
+export interface PublicBookingSlot {
+  id: string;
+  date: string;
+  slot: 'day' | 'evening' | string;
+  occupiedResources?: string[];
+  hallSelection?: HallTarget | string;
+  hall?: HallTarget | string;
+  packageId?: string;
+  packageName?: string;
+  status?: string;
+}
+
+export interface MaintenanceBlockEntry {
+  id: string;
+  title?: string;
+  startDate: string;
+  endDate: string;
+  slot: 'day' | 'evening' | 'full_day' | string;
+  resources: string[];
+  status?: string;
+}
+
 const STORAGE_KEY = 'hh_manager_controlled_availability_v5';
 const BLACKOUTS_STORAGE_KEY = 'hh_blackouts_cache_v5';
+const PUBLIC_BOOKINGS_STORAGE_KEY = 'hh_public_booking_slots_v5';
 const TOKEN_KEY = 'hh_auth_token_v5';
 
 // In-memory cache
 let availabilityCache: Record<string, DateAvailabilityEntry> = {};
 let blackoutsCache: BlackoutEntry[] = [];
+let publicBookingsCache: PublicBookingSlot[] = [];
+let maintenanceCache: MaintenanceBlockEntry[] = [];
 let listeners: Array<() => void> = [];
 
 function getAuthHeader(): Record<string, string> {
@@ -72,6 +97,17 @@ function initCache(): void {
     }
   } catch {
     blackoutsCache = [];
+  }
+
+  try {
+    const pubRaw = localStorage.getItem(PUBLIC_BOOKINGS_STORAGE_KEY);
+    if (pubRaw) {
+      publicBookingsCache = JSON.parse(pubRaw);
+    } else {
+      publicBookingsCache = [];
+    }
+  } catch {
+    publicBookingsCache = [];
   }
 }
 
@@ -117,8 +153,22 @@ export async function syncAvailabilityFromServer(): Promise<void> {
         blackoutsCache = [];
       }
 
+      // Process maintenance blocks
+      if (Array.isArray(data.maintenance)) {
+        maintenanceCache = data.maintenance.filter(
+          (m: any) => m.status !== 'cancelled' && m.status !== 'completed'
+        );
+      } else {
+        maintenanceCache = [];
+      }
+
       // Process active bookings
       if (Array.isArray(data.bookings)) {
+        publicBookingsCache = data.bookings;
+        try {
+          localStorage.setItem(PUBLIC_BOOKINGS_STORAGE_KEY, JSON.stringify(publicBookingsCache));
+        } catch {}
+
         for (const b of data.bookings) {
           if (!updated[b.date]) {
             updated[b.date] = {
@@ -129,30 +179,20 @@ export async function syncAvailabilityFromServer(): Promise<void> {
               updatedAt: new Date().toISOString(),
             };
           }
-          const isHall1 =
-            b.occupiedResources?.includes('all') ||
-            b.occupiedResources?.includes('gents_hall') ||
-            b.hallSelection === 'both' ||
-            b.hallSelection === 'hall_1' ||
-            b.hall === 'both' ||
-            b.hall === 'hall_1';
+          const isHall1 = doesBookingOccupyHall(b, 'hall_1');
+          const isHall2 = doesBookingOccupyHall(b, 'hall_2');
 
-          const isHall2 =
-            b.occupiedResources?.includes('all') ||
-            b.occupiedResources?.includes('ladies_hall') ||
-            b.hallSelection === 'both' ||
-            b.hallSelection === 'hall_2' ||
-            b.hall === 'both' ||
-            b.hall === 'hall_2';
-
-          if (b.slot === 'day') {
+          const bSlot = (b.slot || 'day').toLowerCase();
+          if (bSlot === 'day') {
             if (isHall1) updated[b.date].hall_1.day = false;
             if (isHall2) updated[b.date].hall_2.day = false;
-          } else if (b.slot === 'evening') {
+          } else if (bSlot === 'evening') {
             if (isHall1) updated[b.date].hall_1.evening = false;
             if (isHall2) updated[b.date].hall_2.evening = false;
           }
         }
+      } else {
+        publicBookingsCache = [];
       }
 
       availabilityCache = updated;
@@ -174,6 +214,7 @@ function persist(): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(availabilityCache));
     localStorage.setItem(BLACKOUTS_STORAGE_KEY, JSON.stringify(blackoutsCache));
+    localStorage.setItem(PUBLIC_BOOKINGS_STORAGE_KEY, JSON.stringify(publicBookingsCache));
   } catch {}
   notifyListeners();
 }
@@ -199,6 +240,71 @@ export function getBlackouts(): BlackoutEntry[] {
   return [...blackoutsCache];
 }
 
+export function getPublicBookingSlots(): PublicBookingSlot[] {
+  return [...publicBookingsCache];
+}
+
+export function doesBookingOccupyHall(b: any, targetHall: HallTarget): boolean {
+  const rawHall = ((b.hallSelection || b.hall || '') as string).toLowerCase();
+  const pkgId = ((b.packageId || '') as string).toLowerCase();
+  const pkgName = ((b.packageName || '') as string).toLowerCase();
+  const resources: string[] = Array.isArray(b.occupiedResources) ? b.occupiedResources : [];
+
+  const isFullCampus =
+    rawHall === 'both' ||
+    (resources.includes('gents_hall') && resources.includes('ladies_hall')) ||
+    pkgId.includes('full') ||
+    pkgName.includes('full') ||
+    pkgName.includes('combined');
+
+  let isHall1 = false;
+  let isHall2 = false;
+
+  if (resources.length > 0) {
+    isHall1 = resources.includes('gents_hall') || resources.includes('all');
+    isHall2 = resources.includes('ladies_hall') || resources.includes('all');
+  } else if (rawHall === 'hall_1' || rawHall === 'hall_2') {
+    isHall1 = rawHall === 'hall_1';
+    isHall2 = rawHall === 'hall_2';
+  } else if (!isFullCampus) {
+    isHall2 = pkgName.includes('ladies') || pkgName.includes('hall 2') || pkgId.endsWith('-2');
+    isHall1 =
+      pkgName.includes('gents') ||
+      pkgName.includes('hall 1') ||
+      pkgId.endsWith('-1') ||
+      (!isHall2 && pkgId.includes('single'));
+  }
+
+  if (targetHall === 'both') {
+    return isFullCampus || isHall1 || isHall2;
+  }
+  if (targetHall === 'hall_1') {
+    return isFullCampus || isHall1;
+  }
+  if (targetHall === 'hall_2') {
+    return isFullCampus || isHall2;
+  }
+  return isFullCampus;
+}
+
+export function isSlotBookedPublic(
+  hall: HallTarget,
+  date: string,
+  slot: SlotTarget,
+  extraBookings: any[] = []
+): boolean {
+  const combined = [...publicBookingsCache, ...extraBookings];
+  return combined.some((b) => {
+    const isDate = b.date === date || b.eventDate === date;
+    if (!isDate) return false;
+    const bSlot = (b.slot || b.timeSlot || '').toLowerCase();
+    if (bSlot !== slot) return false;
+    const st = (b.status || '').toUpperCase();
+    if (st === 'CANCELLED' || st === 'REJECTED') return false;
+    return doesBookingOccupyHall(b, hall);
+  });
+}
+
 export function getSlotBlackout(
   hall: HallTarget,
   date: string,
@@ -218,12 +324,30 @@ export function getSlotBlackout(
   });
 }
 
+export function isSlotUnderMaintenance(
+  hall: HallTarget,
+  date: string,
+  slot: SlotTarget
+): boolean {
+  return maintenanceCache.some((m) => {
+    if (m.status === 'cancelled' || m.status === 'completed') return false;
+    if (!m.startDate || !m.endDate || date < m.startDate || date > m.endDate) return false;
+    const slotMatch = m.slot === 'full_day' || m.slot === slot;
+    if (!slotMatch) return false;
+    const resources = Array.isArray(m.resources) ? m.resources : [];
+    if (resources.includes('all') || hall === 'both') return true;
+    if (hall === 'hall_1') return resources.includes('gents_hall');
+    if (hall === 'hall_2') return resources.includes('ladies_hall');
+    return true;
+  });
+}
+
 export function isSlotBlockedByManager(
   hall: HallTarget,
   date: string,
   slot: SlotTarget
 ): boolean {
-  return getSlotBlackout(hall, date, slot) !== undefined;
+  return getSlotBlackout(hall, date, slot) !== undefined || isSlotUnderMaintenance(hall, date, slot);
 }
 
 export function getManagerAvailability(date: string): DateAvailabilityEntry {

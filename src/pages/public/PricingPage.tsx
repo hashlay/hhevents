@@ -94,8 +94,8 @@ export const PricingPage: React.FC<PricingPageProps> = ({ navigate }) => {
       </section>
 
       {/* Official Tariff Card Showcase */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-white rounded-3xl p-6 sm:p-10 border border-[#E2DACB] shadow-sm space-y-8">
+      <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 lg:p-10 border border-[#E2DACB] shadow-sm space-y-6 sm:space-y-8">
 
           {/* Quick Filter Buttons */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -256,10 +256,10 @@ export const PricingPage: React.FC<PricingPageProps> = ({ navigate }) => {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
             {TIMING_SLOTS.map((s) => (
-              <div key={s.id} className="p-6 rounded-2xl bg-[#FAF8F5] border border-[#E2DACB] space-y-2">
-                <div className="flex items-center justify-between">
+              <div key={s.id} className="p-4 sm:p-6 rounded-2xl bg-[#FAF8F5] border border-[#E2DACB] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-base font-bold text-[#252525]">{s.label}</h4>
                   <span className="text-xs font-mono font-bold text-[#173D35] bg-[#F5F1E8] px-2.5 py-1 rounded border border-[#E2DACB]">
                     {s.timeRange}

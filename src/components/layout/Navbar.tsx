@@ -173,32 +173,32 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, navigate }) => {
         </div>
 
         {/* Main Header / Navigation */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20 gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16 sm:h-20 gap-2 sm:gap-4">
             {/* Brand Wordmark & Monogram Crest */}
             <button
               type="button"
               onClick={() => handleLinkClick('/')}
-              className="flex items-center gap-2.5 sm:gap-3 text-left group focus:outline-none cursor-pointer shrink-0 py-1"
+              className="flex items-center gap-2 sm:gap-3 text-left group focus:outline-none cursor-pointer min-w-0 py-1"
             >
               {/* Official HH Monogram Logo */}
               <img
                 src="/assets/branding/hh-logo.png"
                 alt="HH Events & Conventions Logo"
-                className="h-9 sm:h-11 w-auto object-contain shrink-0"
+                className="h-8 sm:h-11 w-auto object-contain shrink-0"
               />
 
               {/* Typography Wordmark */}
-              <div className="flex flex-col shrink-0">
+              <div className="flex flex-col min-w-0">
                 <div className="flex items-baseline gap-1 sm:gap-1.5 whitespace-nowrap">
-                  <span className="text-lg sm:text-2xl font-bold tracking-tight text-[#173D35] font-serif-heading leading-tight group-hover:text-[#A58448] transition-colors">
+                  <span className="text-base sm:text-2xl font-bold tracking-tight text-[#173D35] font-serif-heading leading-tight group-hover:text-[#A58448] transition-colors">
                     Events
                   </span>
-                  <span className="text-[10px] sm:text-[12px] font-bold text-[#C9AA72] uppercase tracking-wider inline">
+                  <span className="text-[9.5px] sm:text-[12px] font-bold text-[#C9AA72] uppercase tracking-wider inline truncate">
                     &amp; Conventions
                   </span>
                 </div>
-                <p className="text-[9px] sm:text-[10px] text-[#737373] font-medium tracking-wider uppercase whitespace-nowrap leading-none mt-0.5 sm:mt-1">
+                <p className="text-[8.5px] sm:text-[10px] text-[#737373] font-medium tracking-wider uppercase whitespace-nowrap leading-none mt-0.5 sm:mt-1 truncate">
                   Panemangalore &bull; Bantwal
                 </p>
               </div>
