@@ -251,40 +251,33 @@ export async function renderReceiptToCanvas(
     ctx.fillStyle = '#0f172a';
     ctx.fillText(evDateSlashFormatted, rightX, boxY + 108);
   } else {
-    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.font = '11.5px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Order No. : `, rightX - 60, boxY + 45);
-    ctx.font = 'bold 11px monospace';
+    ctx.fillText(`Order No. : `, rightX - 65, boxY + 48);
+    ctx.font = 'bold 12px monospace';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(orderNo, rightX, boxY + 45);
+    ctx.fillText(orderNo, rightX, boxY + 48);
 
-    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.font = '11.5px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Date : `, rightX - 70, boxY + 62);
-    ctx.font = '11px monospace';
+    ctx.fillText(`Date : `, rightX - 75, boxY + 68);
+    ctx.font = '11.5px monospace';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(bookedDateFormatted, rightX, boxY + 62);
+    ctx.fillText(bookedDateFormatted, rightX, boxY + 68);
 
-    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.font = '11.5px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Due Date : `, rightX - 70, boxY + 79);
-    ctx.font = '11px monospace';
+    ctx.fillText(`Event day: `, rightX - 85, boxY + 88);
+    ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(evDateFormatted, rightX, boxY + 79);
+    ctx.fillText(`${dayOfWeek} ${sessionName}`, rightX, boxY + 88);
 
-    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.font = '11.5px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Event day: `, rightX - 75, boxY + 96);
-    ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
+    ctx.fillText(`Event Date: `, rightX - 75, boxY + 108);
+    ctx.font = '11.5px monospace';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(`${dayOfWeek} ${sessionName}`, rightX, boxY + 96);
-
-    ctx.font = '11px Arial, Helvetica, sans-serif';
-    ctx.fillStyle = '#334155';
-    ctx.fillText(`Event Date: `, rightX - 70, boxY + 113);
-    ctx.font = '11px monospace';
-    ctx.fillStyle = '#0f172a';
-    ctx.fillText(evDateSlashFormatted, rightX, boxY + 113);
+    ctx.fillText(evDateSlashFormatted, rightX, boxY + 108);
   }
 
   // 4. ITEMIZED TABLE

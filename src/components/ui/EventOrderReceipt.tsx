@@ -302,9 +302,6 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
                   Date : <span className="font-mono text-slate-800">{bookedDateFormatted}</span>
                 </div>
                 <div>
-                  Due Date : <span className="font-mono text-slate-800">{evDateFormatted}</span>
-                </div>
-                <div>
                   Event day: <strong className="text-slate-900">{dayOfWeek} {sessionName}</strong>
                 </div>
                 <div>
