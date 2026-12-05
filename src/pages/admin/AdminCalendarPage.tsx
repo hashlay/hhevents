@@ -124,6 +124,7 @@ export const AdminCalendarPage: React.FC<AdminCalendarPageProps> = ({ navigate }
     occasionCategory: string;
     customOccasion: string;
     additionalNote: string;
+    expectedAttendees: number | '';
     estimatedRent: number;
     discountType: 'percentage' | 'fixed';
     discountValue: number;
@@ -142,6 +143,7 @@ export const AdminCalendarPage: React.FC<AdminCalendarPageProps> = ({ navigate }
     occasionCategory: 'Wedding / Nikah (Main Ceremony)',
     customOccasion: '',
     additionalNote: '',
+    expectedAttendees: '',
     estimatedRent: 65000,
     discountType: 'fixed',
     discountValue: 0,
@@ -590,6 +592,14 @@ Ph:9448151878`;
       couponCode: discAmount > 0 ? (quickBookForm.discountReason.trim() ? `DIRECT-${quickBookForm.discountReason.trim()}` : 'DIRECT-Special Discount') : undefined,
       extraCharge: extraAmount > 0 ? extraAmount : undefined,
       extraChargeReason: extraAmount > 0 ? (quickBookForm.extraChargeReason.trim() || 'Extra Charge') : undefined,
+      expectedAttendees:
+        quickBookForm.expectedAttendees === ''
+          ? undefined
+          : Math.max(0, Math.round(Number(quickBookForm.expectedAttendees) || 0)) || undefined,
+      estimatedAttendees:
+        quickBookForm.expectedAttendees === ''
+          ? undefined
+          : Math.max(0, Math.round(Number(quickBookForm.expectedAttendees) || 0)) || undefined,
       additionalInfo: finalEventTitle,
       notes: finalEventTitle,
       submittedAt: new Date().toISOString(),
@@ -616,6 +626,7 @@ Ph:9448151878`;
       occasionCategory: 'Wedding / Nikah (Main Ceremony)',
       customOccasion: '',
       additionalNote: '',
+      expectedAttendees: '',
       estimatedRent: packageOptions[0]?.rent || 65000,
       discountType: 'fixed',
       discountValue: 0,
@@ -726,6 +737,7 @@ Ph:9448151878`;
       discountType: 'fixed',
       discountValue: 0,
       discountReason: '',
+      expectedAttendees: '',
       advancePaid: 0,
     }));
     setQuickBookStep('form');
@@ -1718,6 +1730,25 @@ Ph:9448151878`;
                     />
                   </div>
                 )}
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                    Expected Guest Count (Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="e.g. 500 guests"
+                    value={quickBookForm.expectedAttendees}
+                    onChange={(e) =>
+                      setQuickBookForm({
+                        ...quickBookForm,
+                        expectedAttendees: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] font-mono"
+                  />
+                </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">

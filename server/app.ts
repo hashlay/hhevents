@@ -984,7 +984,7 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req: Reques
 apiRouter.patch("/bookings/:id/host", requireAdminAuth, async (req: Request, res: Response) => {
   const { id } = req.params;
   const cleanId = (id || "").trim().toLowerCase();
-  const { customerName, phone, secondaryPhone, whatsappPhone, email, address, place } = req.body || {};
+  const { customerName, phone, secondaryPhone, whatsappPhone, email, address, place, expectedAttendees } = req.body || {};
 
   const db = await getDb();
   const booking = db.bookings.find((b) => (b.id || "").trim().toLowerCase() === cleanId);
@@ -1031,6 +1031,17 @@ apiRouter.patch("/bookings/:id/host", requireAdminAuth, async (req: Request, res
     const cleanAddress = ((address ?? place) || "").toString().trim();
     (booking as any).address = cleanAddress || undefined;
     (booking as any).place = cleanAddress || undefined;
+  }
+
+  if (expectedAttendees !== undefined) {
+    const parsedGuests =
+      expectedAttendees === "" || expectedAttendees === null
+        ? 0
+        : Math.max(0, Math.round(Number(expectedAttendees) || 0));
+    booking.expectedAttendees = parsedGuests > 0 ? parsedGuests : undefined;
+    if ((booking as any).estimatedAttendees !== undefined) {
+      (booking as any).estimatedAttendees = parsedGuests > 0 ? parsedGuests : undefined;
+    }
   }
 
   booking.updatedAt = new Date().toISOString();

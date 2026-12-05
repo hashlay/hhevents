@@ -277,6 +277,7 @@ Ph:9448151878`;
     occasionCategory: 'Wedding / Nikah (Main Ceremony)',
     customOccasion: '',
     additionalNote: '',
+    expectedAttendees: '' as number | '',
     customerName: '',
     phone: '',
     secondaryPhone: '',
@@ -305,17 +306,20 @@ Ph:9448151878`;
     secondaryPhone: '',
     email: '',
     address: '',
+    expectedAttendees: '' as number | '',
   });
 
   const startEditingHost = (booking: BookingRequest) => {
     const { primary: currentPhone, secondary: currentSecondaryPhone } = getBookingPhones(booking);
     const bObj = booking as any;
+    const currentGuests = Number(booking.expectedAttendees || bObj.estimatedAttendees || 0);
     setEditHostForm({
       customerName: (booking.customerName || booking.applicantName || '').trim(),
       phone: currentPhone,
       secondaryPhone: currentSecondaryPhone,
       email: booking.email && booking.email !== 'desk@hhevents.in' ? booking.email : (booking.email || ''),
       address: (bObj.address || bObj.place || '').trim(),
+      expectedAttendees: currentGuests > 0 ? currentGuests : '',
     });
     setEditHostPhoneError(null);
     setEditHostSecondaryPhoneError(null);
@@ -377,6 +381,10 @@ Ph:9448151878`;
           whatsappPhone: cleanSecondaryPhone,
           email: editHostForm.email.trim(),
           address: editHostForm.address.trim(),
+          expectedAttendees:
+            editHostForm.expectedAttendees === ''
+              ? 0
+              : Math.max(0, Math.round(Number(editHostForm.expectedAttendees) || 0)),
         }),
       });
 
@@ -403,6 +411,8 @@ Ph:9448151878`;
             email: data.booking.email,
             address: data.booking.address,
             place: data.booking.place,
+            expectedAttendees: data.booking.expectedAttendees,
+            estimatedAttendees: data.booking.expectedAttendees,
           };
         });
         updateBooking(selectedBooking.id, {
@@ -728,6 +738,14 @@ Ph:9448151878`;
       paymentStatus: balanceDue === 0 && advance > 0 ? 'fully_paid' : advance > 0 ? 'advance_paid' : 'unpaid',
       advancePaymentStatus: balanceDue === 0 && advance > 0 ? 'fully_paid' : advance > 0 ? 'advance_paid' : 'unpaid',
       status: 'CONFIRMED',
+      expectedAttendees:
+        createForm.expectedAttendees === ''
+          ? undefined
+          : Math.max(0, Math.round(Number(createForm.expectedAttendees) || 0)) || undefined,
+      estimatedAttendees:
+        createForm.expectedAttendees === ''
+          ? undefined
+          : Math.max(0, Math.round(Number(createForm.expectedAttendees) || 0)) || undefined,
       notes: finalEventTitle,
       additionalInfo: finalEventTitle,
       submittedAt: new Date().toISOString(),
@@ -751,6 +769,7 @@ Ph:9448151878`;
       occasionCategory: 'Wedding / Nikah (Main Ceremony)',
       customOccasion: '',
       additionalNote: '',
+      expectedAttendees: '',
       customerName: '',
       phone: '',
       secondaryPhone: '',
@@ -1805,6 +1824,14 @@ Ph:9448151878`;
                   {((selectedBooking as any).address || (selectedBooking as any).place) && (
                     <p className="text-slate-600">Address: {(selectedBooking as any).address || (selectedBooking as any).place}</p>
                   )}
+                  <p className="text-slate-600">
+                    Expected Guests:{' '}
+                    <strong className="text-slate-900">
+                      {Number(selectedBooking.expectedAttendees || (selectedBooking as any).estimatedAttendees || 0) > 0
+                        ? `${Number(selectedBooking.expectedAttendees || (selectedBooking as any).estimatedAttendees).toLocaleString('en-IN')} Guests`
+                        : 'Not specified'}
+                    </strong>
+                  </p>
                 </div>
 
                 <div className="p-3.5 bg-white rounded-lg border border-slate-200 space-y-1.5 flex flex-col justify-between">
@@ -1827,7 +1854,6 @@ Ph:9448151878`;
                     </div>
                     <p className="mt-1.5">Date: <strong>{selectedBooking.date || selectedBooking.eventDate}</strong></p>
                     <p>Session: <strong className="uppercase">{selectedBooking.slot || (selectedBooking as any).timeSlot} Session</strong></p>
-                    <p>Attendees: <strong>{selectedBooking.expectedAttendees || 0} Guests</strong></p>
                   </div>
                 </div>
               </div>
@@ -1969,6 +1995,25 @@ Ph:9448151878`;
                         value={editHostForm.address}
                         onChange={(e) => setEditHostForm({ ...editHostForm, address: e.target.value })}
                         className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] bg-white"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-bold text-slate-800 mb-1">
+                        Expected Guest Count <span className="text-slate-400 font-normal">(Optional)</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="e.g. 500 guests"
+                        value={editHostForm.expectedAttendees}
+                        onChange={(e) =>
+                          setEditHostForm({
+                            ...editHostForm,
+                            expectedAttendees: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] bg-white font-mono"
                       />
                     </div>
                   </div>
@@ -4007,6 +4052,25 @@ Ph:9448151878`;
                     />
                   </div>
                 )}
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                    Expected Guest Count (Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="e.g. 500 guests"
+                    value={createForm.expectedAttendees}
+                    onChange={(e) =>
+                      setCreateForm({
+                        ...createForm,
+                        expectedAttendees: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] font-mono"
+                  />
+                </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
