@@ -256,11 +256,11 @@
   -webkit-mask-image: linear-gradient(to right, transparent, black 32px, black calc(100% - 32px), transparent);
 }
 
-/* Print styles for official invoices and receipts */
+/* Print styles for official invoices and receipts — strict single-page A4 output */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 8mm 10mm;
+    margin: 6mm 8mm;
   }
 
   html,
@@ -269,71 +269,65 @@
     color: #111827 !important;
     margin: 0 !important;
     padding: 0 !important;
+    width: 100% !important;
     height: auto !important;
-    min-height: 100% !important;
+    min-height: 0 !important;
+    max-height: none !important;
     overflow: visible !important;
     font-size: 11pt !important;
   }
 
-  /* Hide app navigation, backdrops, buttons, and modals' outer frames */
-  header,
-  footer,
-  nav,
-  aside,
+  /* Collapse all non-receipt / non-ancestor DOM nodes out of layout flow so they never create blank extra pages */
+  body:has(#printable-receipt) *:not(#printable-receipt):not(#printable-receipt *):not(:has(#printable-receipt)),
+  body:has(#printable-track-summary):not(:has(#printable-receipt)) *:not(#printable-track-summary):not(#printable-track-summary *):not(:has(#printable-track-summary)) {
+    display: none !important;
+  }
+
+  /* Strip height, min-height (100vh/1123px), max-height, padding, borders, transforms from all ancestor wrappers */
+  body:has(#printable-receipt) *:has(#printable-receipt),
+  body:has(#printable-track-summary):not(:has(#printable-receipt)) *:has(#printable-track-summary) {
+    position: static !important;
+    display: block !important;
+    transform: none !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: transparent !important;
+  }
+
   .no-print,
-  button,
-  .fixed.inset-0.bg-slate-900\/60,
-  [role="dialog"] button,
   .print-hidden {
     display: none !important;
-    visibility: hidden !important;
-  }
-
-  /* Reset modal containers to avoid centering and large top margins */
-  .fixed,
-  .relative,
-  .a4-document-viewer,
-  .a4-document-viewport,
-  .a4-document-inner,
-  .a4-document-content {
-    position: static !important;
-    transform: none !important;
-    max-height: none !important;
-    height: auto !important;
-    overflow: visible !important;
-    box-shadow: none !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    border: none !important;
-    width: 100% !important;
-  }
-
-  body * {
-    visibility: hidden;
-  }
-
-  #printable-receipt,
-  #printable-receipt *,
-  #printable-track-summary,
-  #printable-track-summary * {
-    visibility: visible !important;
   }
 
   #printable-receipt,
   #printable-track-summary {
-    position: absolute !important;
-    top: 0 !important;
-    left: 0 !important;
-    right: 0 !important;
-    width: 100% !important;
-    margin: 0 auto !important;
-    padding: 10px 14px !important;
-    box-shadow: none !important;
-    border: 1px solid #111827 !important;
-    background: #ffffff !important;
-    page-break-inside: avoid;
-    break-inside: avoid;
+    position: static !important;
     display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 10px 14px !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
