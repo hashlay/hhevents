@@ -286,7 +286,7 @@ Ph:9448151878`;
     discountReason: '',
     extraCharge: 0,
     extraChargeReason: '',
-    advancePaid: 15000,
+    advancePaid: 0,
     notes: 'Wedding / Nikah (Main Ceremony)',
   });
 
@@ -760,7 +760,7 @@ Ph:9448151878`;
       discountReason: '',
       extraCharge: 0,
       extraChargeReason: '',
-      advancePaid: 15000,
+      advancePaid: 0,
       notes: 'Wedding / Nikah (Main Ceremony)',
     });
   };
@@ -3948,9 +3948,9 @@ Ph:9448151878`;
                         <input
                           type="number"
                           min="0"
-                          step="1000"
-                          value={createForm.advancePaid}
-                          onChange={(e) => setCreateForm({ ...createForm, advancePaid: Number(e.target.value) })}
+                          placeholder="0 (if unpaid)"
+                          value={createForm.advancePaid || ''}
+                          onChange={(e) => setCreateForm({ ...createForm, advancePaid: Math.max(0, Number(e.target.value) || 0) })}
                           className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] font-price text-emerald-700"
                         />
                       </div>
