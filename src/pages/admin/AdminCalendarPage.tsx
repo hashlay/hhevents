@@ -73,6 +73,7 @@ import {
   shareEventOrderDirectly,
   downloadReceiptAsJpg,
   openPreparedWhatsAppWindow,
+  cacheVenueSettings,
 } from '../../services/eventOrderShare';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
 import {
@@ -173,6 +174,7 @@ export const AdminCalendarPage: React.FC<AdminCalendarPageProps> = ({ navigate }
     fetch('/api/settings')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (data) cacheVenueSettings(data);
         if (data?.signatorySignature && data.signatorySignature.trim().length > 0 && data.signatorySignature !== '/authorized-signatory.png') {
           setSignatureUrl(data.signatorySignature);
         } else {

@@ -4,12 +4,118 @@ import { renderReceiptToBlob } from './receiptCanvasRenderer';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from './defaultSignature';
 import { getBookingPhones, getBookingExtraCharges } from './bookingStorage';
 
+export const SETTINGS_CACHE_KEY = 'hh_events_local_settings_v4';
+
+export const DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE = `Dear Customer ({customerName}),
+
+Your event booking has been confirmed.
+
+Please find your Event Order attached for your reference.
+
+📋 Booking Ref: {bookingId}
+🎪 Package: {packageName} — {spaceLabel}
+📅 Event Date: {eventDate} {dayOfWeek} ({sessionLabel})
+💰 Agreed Tariff / Package Price: ₹{grossRent}{discountLine}{extraChargeLine}
+💵 Net Payable Rent: ₹{totalAmount}
+👑 Advance Received: ₹{amountPaid}
+💳 Balance Due: ₹{balanceDueText}
+
+📄 View / Verify Event Order Online:
+{orderLink}
+
+Regards,
+H H Events & Conventions
+Opposite Juma Masjid, Akkarangadi, Panemangalore, Bantwal-574231
+Ph: 9448151878`;
+
+export const DEFAULT_BILL_CAPTION_TEMPLATE = `Dear Customer ({customerName}),
+
+Your event invoice bill has been generated.
+
+Please find your Invoice Bill attached for your reference.
+
+📋 Invoice Ref: {bookingId}
+🎪 Package: {packageName} — {spaceLabel}
+📅 Event Date: {eventDate} {dayOfWeek} ({sessionLabel})
+💰 Agreed Tariff / Package Price: ₹{grossRent}{discountLine}{extraChargeLine}
+💵 Total Bill Amount: ₹{totalAmount}
+👑 Total Paid: ₹{amountPaid}
+💳 Balance Due: ₹{balanceDueText}
+
+📄 View / Download Tax Invoice Online:
+{orderLink}
+
+Thanks for doing business with us.
+Regards,
+H H Events & Conventions
+Opposite Juma Masjid, Akkarangadi, Panemangalore, Bantwal-574231
+Ph: 9448151878`;
+
+export const CAPTION_PLACEHOLDERS = [
+  { token: '{customerName}', label: 'Customer Name' },
+  { token: '{bookingId}', label: 'Booking / Invoice Ref' },
+  { token: '{packageName}', label: 'Package Name' },
+  { token: '{spaceLabel}', label: 'Hall Wing / Space' },
+  { token: '{eventDate}', label: 'Event Date' },
+  { token: '{dayOfWeek}', label: 'Day (e.g. Saturday)' },
+  { token: '{sessionLabel}', label: 'Session Timing' },
+  { token: '{grossRent}', label: 'Agreed Tariff' },
+  { token: '{discountLine}', label: 'Discount Line (Auto)' },
+  { token: '{extraChargeLine}', label: 'Extra Charges Line (Auto)' },
+  { token: '{totalAmount}', label: 'Net / Total Amount' },
+  { token: '{amountPaid}', label: 'Paid / Advance Amount' },
+  { token: '{balanceDueText}', label: 'Balance Due' },
+  { token: '{orderLink}', label: 'Online Document Link' },
+];
+
+export function cacheVenueSettings(data: any): void {
+  if (!data || typeof localStorage === 'undefined') return;
+  try {
+    const existingRaw = localStorage.getItem(SETTINGS_CACHE_KEY);
+    const existing = existingRaw ? JSON.parse(existingRaw) : {};
+    localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify({ ...existing, ...data }));
+  } catch {}
+}
+
+export function getCachedCaptionTemplates(): {
+  eventOrderTemplate: string;
+  billTemplate: string;
+} {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(SETTINGS_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          eventOrderTemplate:
+            typeof parsed.eventOrderCaptionTemplate === 'string' &&
+            parsed.eventOrderCaptionTemplate.trim()
+              ? parsed.eventOrderCaptionTemplate
+              : DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE,
+          billTemplate:
+            typeof parsed.billCaptionTemplate === 'string' &&
+            parsed.billCaptionTemplate.trim()
+              ? parsed.billCaptionTemplate
+              : DEFAULT_BILL_CAPTION_TEMPLATE,
+        };
+      }
+    }
+  } catch {}
+  return {
+    eventOrderTemplate: DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE,
+    billTemplate: DEFAULT_BILL_CAPTION_TEMPLATE,
+  };
+}
+
 /**
  * Builds the comprehensive official WhatsApp message for the confirmed Event Order or completed Bill.
- * Includes complete customer, package, schedule, and financial breakdown (tariff, discount, extra charges, net total, advance, balance)
- * along with the online verification link.
+ * Reads custom caption templates saved in Venue Settings (falling back to venue defaults) and
+ * interpolates complete booking, schedule, itemized extra charge, and payment details.
  */
-export function buildEventOrderCaption(booking: BookingRequest): string {
+export function buildEventOrderCaption(
+  booking: BookingRequest,
+  templateOverrides?: { eventOrderTemplate?: string; billTemplate?: string }
+): string {
   const isCompleted = (booking.status || '').toUpperCase() === 'COMPLETED';
   const bObj = booking as any;
   const hostName = booking.customerName || bObj.applicantName || 'Customer';
@@ -45,7 +151,7 @@ export function buildEventOrderCaption(booking: BookingRequest): string {
 
   // Package & Spaces
   const packageName = booking.packageName || bObj.packageTitle || 'Hall Reservation';
-  const hallType = (booking.hall || bObj.hallSelection || 'both');
+  const hallType = booking.hall || bObj.hallSelection || 'both';
   const spaceLabel =
     hallType === 'both'
       ? 'Combined Campus (Full Hall)'
@@ -100,52 +206,38 @@ export function buildEventOrderCaption(booking: BookingRequest): string {
       : 'https://hhevents.vercel.app';
   const orderLink = `${origin}/order/${booking.id}`;
 
-  if (isCompleted) {
-    return `Dear Customer (${hostName}),
+  const cached = getCachedCaptionTemplates();
+  const activeTemplate = isCompleted
+    ? (templateOverrides?.billTemplate !== undefined
+        ? templateOverrides.billTemplate || DEFAULT_BILL_CAPTION_TEMPLATE
+        : cached.billTemplate)
+    : (templateOverrides?.eventOrderTemplate !== undefined
+        ? templateOverrides.eventOrderTemplate || DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE
+        : cached.eventOrderTemplate);
 
-Your event invoice bill has been generated.
+  const tokens: Record<string, string> = {
+    '{customerName}': hostName,
+    '{bookingId}': booking.id,
+    '{packageName}': packageName,
+    '{spaceLabel}': spaceLabel,
+    '{eventDate}': shortDate,
+    '{dayOfWeek}': dayOfWeek,
+    '{sessionLabel}': sessionLabel,
+    '{grossRent}': grossRent.toLocaleString('en-IN'),
+    '{discountLine}': discountLine,
+    '{extraChargeLine}': extraChargeLine,
+    '{totalAmount}': totalAmount.toLocaleString('en-IN'),
+    '{amountPaid}': amountPaid.toLocaleString('en-IN'),
+    '{balanceDue}': balanceDue.toLocaleString('en-IN'),
+    '{balanceDueText}': balanceDue > 0 ? balanceDue.toLocaleString('en-IN') : '0.00 (Fully Settled)',
+    '{orderLink}': orderLink,
+  };
 
-Please find your Invoice Bill attached for your reference.
-
-📋 Invoice Ref: ${booking.id}
-🎪 Package: ${packageName} — ${spaceLabel}
-📅 Event Date: ${shortDate} ${dayOfWeek} (${sessionLabel})
-💰 Agreed Tariff / Package Price: ₹${grossRent.toLocaleString('en-IN')}${discountLine}${extraChargeLine}
-💵 Total Bill Amount: ₹${totalAmount.toLocaleString('en-IN')}
-👑 Total Paid: ₹${amountPaid.toLocaleString('en-IN')}
-💳 Balance Due: ₹${balanceDue > 0 ? balanceDue.toLocaleString('en-IN') : '0.00 (Fully Settled)'}
-
-📄 View / Download Tax Invoice Online:
-${orderLink}
-
-Thanks for doing business with us.
-Regards,
-H H Events & Conventions
-Opposite Juma Masjid, Akkarangadi, Panemangalore, Bantwal-574231
-Ph: 9448151878`;
+  let rendered = activeTemplate;
+  for (const [token, value] of Object.entries(tokens)) {
+    rendered = rendered.split(token).join(value);
   }
-
-  return `Dear Customer (${hostName}),
-
-Your event booking has been confirmed.
-
-Please find your Event Order attached for your reference.
-
-📋 Booking Ref: ${booking.id}
-🎪 Package: ${packageName} — ${spaceLabel}
-📅 Event Date: ${shortDate} ${dayOfWeek} (${sessionLabel})
-💰 Agreed Tariff / Package Price: ₹${grossRent.toLocaleString('en-IN')}${discountLine}${extraChargeLine}
-💵 Net Payable Rent: ₹${totalAmount.toLocaleString('en-IN')}
-👑 Advance Received: ₹${amountPaid.toLocaleString('en-IN')}
-💳 Balance Due: ₹${balanceDue > 0 ? balanceDue.toLocaleString('en-IN') : '0.00 (Fully Settled)'}
-
-📄 View / Verify Event Order Online:
-${orderLink}
-
-Regards,
-H H Events & Conventions
-Opposite Juma Masjid, Akkarangadi, Panemangalore, Bantwal-574231
-Ph: 9448151878`;
+  return rendered;
 }
 
 /**

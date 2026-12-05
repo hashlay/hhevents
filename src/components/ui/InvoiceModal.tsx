@@ -7,7 +7,7 @@ import { VENUE_INFO } from '../../services/hallData';
 import { useToast } from '../../context/ToastContext';
 import { EventOrderReceipt } from './EventOrderReceipt';
 import { A4DocumentViewer } from './A4DocumentViewer';
-import { downloadReceiptAsJpg, shareEventOrderDirectly } from '../../services/eventOrderShare';
+import { downloadReceiptAsJpg, shareEventOrderDirectly, cacheVenueSettings } from '../../services/eventOrderShare';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
 
 interface InvoiceModalProps {
@@ -100,6 +100,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     fetch('/api/settings')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (data) cacheVenueSettings(data);
         if (data?.signatorySignature && data.signatorySignature.trim().length > 0 && data.signatorySignature !== '/authorized-signatory.png') {
           setSignatureUrl(data.signatorySignature);
         } else {

@@ -336,6 +336,8 @@ export interface VenueSettingsRecord {
   termsAndConditions?: string;
   signatorySignature?: string;
   signatoryName?: string;
+  eventOrderCaptionTemplate?: string;
+  billCaptionTemplate?: string;
   updatedAt: string;
 }
 

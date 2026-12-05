@@ -15,6 +15,7 @@ import {
   Upload,
   Trash2,
   Image as ImageIcon,
+  MessageSquare,
 } from 'lucide-react';
 import { AdminLayout } from '../../components/layout/AdminLayout';
 import { Card } from '../../components/ui/Card';
@@ -23,12 +24,43 @@ import { VENUE_INFO } from '../../services/hallData';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
+import {
+  DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE,
+  DEFAULT_BILL_CAPTION_TEMPLATE,
+  CAPTION_PLACEHOLDERS,
+  buildEventOrderCaption,
+  SETTINGS_CACHE_KEY,
+} from '../../services/eventOrderShare';
 
 interface AdminSettingsPageProps {
   navigate: (path: string) => void;
 }
 
-const SETTINGS_KEY = 'hh_events_local_settings_v4';
+const SETTINGS_KEY = SETTINGS_CACHE_KEY;
+
+const SAMPLE_PREVIEW_BOOKING: any = {
+  id: 'HH-2026-273638',
+  customerName: 'Ibrahim Salethoor',
+  phone: '9902834417',
+  hall: 'both',
+  hallSelection: 'both',
+  slot: 'day',
+  packageName: 'Full AC Hall',
+  date: '2026-12-12',
+  packagePrice: 60000,
+  originalAmount: 60000,
+  discountAmount: 5000,
+  discountReason: 'Special Discount',
+  extraCharges: [
+    { id: 'ex-1', label: 'AC Extra', amount: 5000 },
+    { id: 'ex-2', label: 'Water', amount: 1500 },
+  ],
+  extraCharge: 6500,
+  extraChargeReason: 'AC Extra, Water',
+  totalAmount: 61500,
+  amountPaid: 15000,
+  balanceDue: 46500,
+};
 
 export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }) => {
   const { showToast } = useToast();
@@ -43,6 +75,13 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
   const [address, setAddress] = useState(VENUE_INFO.address);
   const [signatorySignature, setSignatorySignature] = useState<string>(DEFAULT_AUTHORIZED_SIGNATURE);
   const [signatoryName, setSignatoryName] = useState<string>('Authorized Signatory');
+  const [eventOrderCaptionTemplate, setEventOrderCaptionTemplate] = useState<string>(
+    DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE
+  );
+  const [billCaptionTemplate, setBillCaptionTemplate] = useState<string>(
+    DEFAULT_BILL_CAPTION_TEMPLATE
+  );
+  const [activeCaptionTab, setActiveCaptionTab] = useState<'event_order' | 'bill'>('event_order');
   const [isSaving, setIsSaving] = useState(false);
 
   const getAuthToken = () => {
@@ -75,6 +114,12 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
             setSignatorySignature(DEFAULT_AUTHORIZED_SIGNATURE);
           }
           if (data.signatoryName) setSignatoryName(data.signatoryName);
+          if (typeof data.eventOrderCaptionTemplate === 'string' && data.eventOrderCaptionTemplate.trim()) {
+            setEventOrderCaptionTemplate(data.eventOrderCaptionTemplate);
+          }
+          if (typeof data.billCaptionTemplate === 'string' && data.billCaptionTemplate.trim()) {
+            setBillCaptionTemplate(data.billCaptionTemplate);
+          }
           localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
         }
       })
@@ -97,6 +142,12 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
               setSignatorySignature(DEFAULT_AUTHORIZED_SIGNATURE);
             }
             if (parsed.signatoryName) setSignatoryName(parsed.signatoryName);
+            if (typeof parsed.eventOrderCaptionTemplate === 'string' && parsed.eventOrderCaptionTemplate.trim()) {
+              setEventOrderCaptionTemplate(parsed.eventOrderCaptionTemplate);
+            }
+            if (typeof parsed.billCaptionTemplate === 'string' && parsed.billCaptionTemplate.trim()) {
+              setBillCaptionTemplate(parsed.billCaptionTemplate);
+            }
           }
         } catch (e) {
           console.error('Failed to load local settings:', e);
@@ -159,6 +210,8 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
       address: address.trim(),
       signatorySignature: signatorySignature || '',
       signatoryName: signatoryName.trim() || 'Authorized Signatory',
+      eventOrderCaptionTemplate: eventOrderCaptionTemplate.trim() || DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE,
+      billCaptionTemplate: billCaptionTemplate.trim() || DEFAULT_BILL_CAPTION_TEMPLATE,
       updatedAt: new Date().toISOString(),
     };
 
@@ -197,6 +250,8 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
     setAddress(VENUE_INFO.address);
     setSignatorySignature('');
     setSignatoryName('Authorized Signatory');
+    setEventOrderCaptionTemplate(DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE);
+    setBillCaptionTemplate(DEFAULT_BILL_CAPTION_TEMPLATE);
     localStorage.removeItem(SETTINGS_KEY);
     showToast('Settings restored to venue defaults', 'info');
   };
@@ -451,6 +506,160 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
                   </div>
                   <div className="text-xs font-bold text-slate-900">{signatoryName || 'Authorized Signatory'}</div>
                 </div>
+              </div>
+            </div>
+          </Card>
+
+          {/* Event Order & Bill WhatsApp Captions Editor */}
+          <Card className="p-6 sm:p-8 bg-white border border-slate-200 shadow-sm space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                  <MessageSquare className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 font-serif-heading">
+                    WhatsApp Event Order &amp; Bill Captions
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Customize the WhatsApp message text sent automatically for Event Orders (Confirmed) and Bills (Completed)
+                  </p>
+                </div>
+              </div>
+
+              <Button
+                type="submit"
+                variant="gold"
+                size="sm"
+                isLoading={isSaving}
+                leftIcon={<Save className="w-3.5 h-3.5" />}
+                className="shrink-0 self-start sm:self-auto"
+              >
+                Save Captions
+              </Button>
+            </div>
+
+            {/* Caption Mode Selector Tabs */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setActiveCaptionTab('event_order')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    activeCaptionTab === 'event_order'
+                      ? 'bg-[#173D35] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Event Order Caption
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveCaptionTab('bill')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    activeCaptionTab === 'bill'
+                      ? 'bg-[#173D35] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Bill / Invoice Caption
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeCaptionTab === 'event_order') {
+                    setEventOrderCaptionTemplate(DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE);
+                    showToast('Event Order caption restored to default (click Save to persist).', 'info');
+                  } else {
+                    setBillCaptionTemplate(DEFAULT_BILL_CAPTION_TEMPLATE);
+                    showToast('Bill caption restored to default (click Save to persist).', 'info');
+                  }
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg border border-slate-200 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset {activeCaptionTab === 'event_order' ? 'Event Order' : 'Bill'} Default</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+              {/* Template Textarea + Placeholder Chips */}
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
+                    {activeCaptionTab === 'event_order'
+                      ? 'Event Order WhatsApp Message Template'
+                      : 'Bill / Invoice WhatsApp Message Template'}
+                  </label>
+                  <textarea
+                    rows={14}
+                    value={
+                      activeCaptionTab === 'event_order'
+                        ? eventOrderCaptionTemplate
+                        : billCaptionTemplate
+                    }
+                    onChange={(e) => {
+                      if (activeCaptionTab === 'event_order') {
+                        setEventOrderCaptionTemplate(e.target.value);
+                      } else {
+                        setBillCaptionTemplate(e.target.value);
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono leading-relaxed focus:ring-2 focus:ring-emerald-600 focus:outline-none bg-white text-slate-900"
+                    placeholder="Enter custom WhatsApp caption template..."
+                  />
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <span className="text-[10.5px] font-bold text-slate-600 uppercase tracking-wider block">
+                    Click to insert dynamic placeholder into message:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CAPTION_PLACEHOLDERS.map((ph) => (
+                      <button
+                        key={ph.token}
+                        type="button"
+                        onClick={() => {
+                          if (activeCaptionTab === 'event_order') {
+                            setEventOrderCaptionTemplate((prev) => `${prev}${prev.endsWith('\n') || prev.endsWith(' ') ? '' : ' '}${ph.token}`);
+                          } else {
+                            setBillCaptionTemplate((prev) => `${prev}${prev.endsWith('\n') || prev.endsWith(' ') ? '' : ' '}${ph.token}`);
+                          }
+                        }}
+                        title={ph.label}
+                        className="px-2 py-1 rounded-md bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-[10.5px] font-mono text-slate-800 hover:text-emerald-800 transition-colors cursor-pointer"
+                      >
+                        {ph.token}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Sample Preview */}
+              <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10.5px] font-bold text-emerald-900 uppercase tracking-wider">
+                    Live WhatsApp Preview ({activeCaptionTab === 'event_order' ? 'Event Order' : 'Bill'})
+                  </span>
+                  <span className="text-[10px] font-semibold text-emerald-700 bg-white px-2 py-0.5 rounded-full border border-emerald-200">
+                    Sample Booking
+                  </span>
+                </div>
+                <pre className="text-xs text-slate-800 font-sans whitespace-pre-wrap leading-relaxed bg-white p-3.5 rounded-xl border border-emerald-200/80 max-h-[360px] overflow-y-auto shadow-2xs">
+                  {buildEventOrderCaption(
+                    {
+                      ...SAMPLE_PREVIEW_BOOKING,
+                      status: activeCaptionTab === 'bill' ? 'COMPLETED' : 'CONFIRMED',
+                    },
+                    {
+                      eventOrderTemplate: eventOrderCaptionTemplate,
+                      billTemplate: billCaptionTemplate,
+                    }
+                  )}
+                </pre>
               </div>
             </div>
           </Card>

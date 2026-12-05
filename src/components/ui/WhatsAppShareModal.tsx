@@ -15,7 +15,7 @@ import { Button } from './Button';
 import { BookingRequest } from '../../types';
 import { EventOrderReceipt } from './EventOrderReceipt';
 import { useToast } from '../../context/ToastContext';
-import { buildEventOrderCaption } from '../../services/eventOrderShare';
+import { buildEventOrderCaption, cacheVenueSettings } from '../../services/eventOrderShare';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
 import { getBookingPhones } from '../../services/bookingStorage';
 
@@ -78,6 +78,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
     fetch('/api/settings')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (data) cacheVenueSettings(data);
         if (data?.signatorySignature !== undefined && data?.signatorySignature !== null) {
           setSignatureUrl(data.signatorySignature);
         }
