@@ -980,6 +980,74 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req: Reques
   res.json({ success: true, booking });
 });
 
+// Update host / customer contact details cleanly without modifying slot, package, or financials
+apiRouter.patch("/bookings/:id/host", requireAdminAuth, async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const cleanId = (id || "").trim().toLowerCase();
+  const { customerName, phone, secondaryPhone, whatsappPhone, email, address, place } = req.body || {};
+
+  const db = await getDb();
+  const booking = db.bookings.find((b) => (b.id || "").trim().toLowerCase() === cleanId);
+  if (!booking) {
+    return res.status(404).json({ error: "Booking reference not found" });
+  }
+
+  const trimmedName = typeof customerName === "string" ? customerName.trim() : "";
+  if (!trimmedName) {
+    return res.status(400).json({ error: "Customer / Host name is required" });
+  }
+
+  const trimmedPhone = typeof phone === "string" ? phone.trim() : "";
+  if (!trimmedPhone) {
+    return res.status(400).json({ error: "Primary phone number is required" });
+  }
+
+  const admin = (req as any).adminSession;
+  const oldSummary = `${booking.customerName} (${booking.phone})`;
+
+  booking.customerName = trimmedName;
+  if ((booking as any).applicantName !== undefined) {
+    (booking as any).applicantName = trimmedName;
+  }
+
+  booking.phone = trimmedPhone;
+  if ((booking as any).applicantPhone !== undefined) {
+    (booking as any).applicantPhone = trimmedPhone;
+  }
+
+  if (secondaryPhone !== undefined || whatsappPhone !== undefined) {
+    const rawAlt = ((whatsappPhone ?? secondaryPhone) || "").toString().trim();
+    const cleanAlt = rawAlt && rawAlt !== trimmedPhone ? rawAlt : "";
+    booking.secondaryPhone = cleanAlt || undefined;
+    booking.whatsappPhone = cleanAlt || undefined;
+  }
+
+  if (email !== undefined) {
+    const cleanEmail = typeof email === "string" ? email.trim() : "";
+    booking.email = cleanEmail;
+  }
+
+  if (address !== undefined || place !== undefined) {
+    const cleanAddress = ((address ?? place) || "").toString().trim();
+    (booking as any).address = cleanAddress || undefined;
+    (booking as any).place = cleanAddress || undefined;
+  }
+
+  booking.updatedAt = new Date().toISOString();
+  booking.adminRemarks = `${booking.adminRemarks || ""}\n[${new Date().toLocaleDateString("en-IN")}] Host info updated by ${admin.email}: ${oldSummary} -> ${trimmedName} (${trimmedPhone}${booking.whatsappPhone ? `, WA: ${booking.whatsappPhone}` : ""})`.trim();
+
+  await persistDb();
+  await logAudit(
+    "BOOKING_HOST_UPDATED",
+    admin.email,
+    "booking",
+    booking.id,
+    `Updated host details: ${oldSummary} -> ${trimmedName} (${trimmedPhone}${booking.whatsappPhone ? `, WA: ${booking.whatsappPhone}` : ""})`
+  );
+
+  res.json({ success: true, booking });
+});
+
 // Alias for /edit
 apiRouter.patch("/bookings/:id/edit", requireAdminAuth, async (req: Request, res: Response) => {
   const { id } = req.params;

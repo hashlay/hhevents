@@ -287,6 +287,133 @@ Ph:9448151878`;
   // Edit Date, Session Slot & Package State (Inside Manage / Dossier Modal)
   const [isEditingSchedule, setIsEditingSchedule] = useState(false);
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
+
+  // Edit Host Information State (Inside Manage / Dossier Modal)
+  const [isEditingHost, setIsEditingHost] = useState(false);
+  const [isSavingHost, setIsSavingHost] = useState(false);
+  const [editHostPhoneError, setEditHostPhoneError] = useState<string | null>(null);
+  const [editHostSecondaryPhoneError, setEditHostSecondaryPhoneError] = useState<string | null>(null);
+  const [editHostForm, setEditHostForm] = useState({
+    customerName: '',
+    phone: '',
+    secondaryPhone: '',
+    email: '',
+    address: '',
+  });
+
+  const startEditingHost = (booking: BookingRequest) => {
+    const { primary: currentPhone, secondary: currentSecondaryPhone } = getBookingPhones(booking);
+    const bObj = booking as any;
+    setEditHostForm({
+      customerName: (booking.customerName || booking.applicantName || '').trim(),
+      phone: currentPhone,
+      secondaryPhone: currentSecondaryPhone,
+      email: booking.email && booking.email !== 'desk@hhevents.in' ? booking.email : (booking.email || ''),
+      address: (bObj.address || bObj.place || '').trim(),
+    });
+    setEditHostPhoneError(null);
+    setEditHostSecondaryPhoneError(null);
+    setIsEditingSchedule(false);
+    setIsEditingHost(true);
+  };
+
+  const handleSaveHostUpdate = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!selectedBooking) return;
+
+    const cleanName = editHostForm.customerName.trim();
+    if (!cleanName) {
+      showToast('Please enter Customer / Host Name.', 'error', 'Name Required');
+      return;
+    }
+
+    if (!editHostForm.phone.trim()) {
+      setEditHostPhoneError('Please enter a 10-digit Indian phone number (or +91)');
+      showToast('Primary phone number is required.', 'error', 'Phone Required');
+      return;
+    }
+
+    const primaryCheck = validateIndianPhone(editHostForm.phone);
+    if (!primaryCheck.isValid) {
+      setEditHostPhoneError(primaryCheck.errorMessage || 'Please enter a valid 10-digit Indian phone number (or +91 with 10 digits)');
+      showToast(primaryCheck.errorMessage || 'Invalid primary phone number', 'error', 'Invalid Phone Number');
+      return;
+    }
+    setEditHostPhoneError(null);
+
+    let cleanSecondaryPhone = '';
+    if (editHostForm.secondaryPhone.trim()) {
+      const secondaryCheck = validateIndianPhone(editHostForm.secondaryPhone);
+      if (!secondaryCheck.isValid) {
+        setEditHostSecondaryPhoneError(
+          secondaryCheck.errorMessage || 'Optional WhatsApp / secondary number must be a valid 10-digit Indian number (or leave blank)'
+        );
+        showToast(secondaryCheck.errorMessage || 'Invalid secondary WhatsApp number', 'error', 'Invalid WhatsApp Number');
+        return;
+      }
+      cleanSecondaryPhone = secondaryCheck.clean10 === primaryCheck.clean10 ? '' : secondaryCheck.clean10;
+    }
+    setEditHostSecondaryPhoneError(null);
+
+    setIsSavingHost(true);
+    try {
+      const res = await fetch(`/api/bookings/${selectedBooking.id}/host`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${getAuthToken()}`,
+          'x-admin-token': getAuthToken(),
+        },
+        body: JSON.stringify({
+          customerName: cleanName,
+          phone: primaryCheck.clean10,
+          secondaryPhone: cleanSecondaryPhone,
+          whatsappPhone: cleanSecondaryPhone,
+          email: editHostForm.email.trim(),
+          address: editHostForm.address.trim(),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Failed to update host information.', 'error');
+        return;
+      }
+
+      showToast(`Host information updated for ${cleanName}!`, 'success');
+
+      if (data.booking) {
+        setSelectedBooking((prev) => {
+          if (!prev) return null;
+          return {
+            ...prev,
+            ...data.booking,
+            customerName: data.booking.customerName,
+            applicantName: data.booking.customerName,
+            phone: data.booking.phone,
+            applicantPhone: data.booking.phone,
+            secondaryPhone: data.booking.secondaryPhone || '',
+            whatsappPhone: data.booking.whatsappPhone || '',
+            email: data.booking.email,
+            address: data.booking.address,
+            place: data.booking.place,
+          };
+        });
+        updateBooking(selectedBooking.id, {
+          ...data.booking,
+          applicantName: data.booking.customerName,
+          applicantPhone: data.booking.phone,
+        });
+      }
+
+      await loadBookings();
+      setIsEditingHost(false);
+    } catch (err: any) {
+      showToast(err?.message || 'Error updating host information on server', 'error');
+    } finally {
+      setIsSavingHost(false);
+    }
+  };
   const [editScheduleForm, setEditScheduleForm] = useState({
     date: '',
     slot: 'day' as 'day' | 'evening',
@@ -345,6 +472,7 @@ Ph:9448151878`;
       extraCharge: existingExtra,
       extraChargeReason: existingExtraReason || (existingExtra > 0 ? 'If AC Needed' : ''),
     });
+    setIsEditingHost(false);
     setIsEditingSchedule(true);
   };
 
@@ -1565,6 +1693,7 @@ Ph:9448151878`;
             onClose={() => {
               setSelectedBooking(null);
               setIsEditingSchedule(false);
+              setIsEditingHost(false);
             }}
             title={`Application Dossier — ${selectedBooking.id}`}
             maxWidth="lg"
@@ -1582,10 +1711,23 @@ Ph:9448151878`;
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="p-3.5 bg-white rounded-lg border border-slate-200 space-y-1.5">
-                  <h4 className="font-bold uppercase text-[10px] tracking-wider text-slate-400">
-                    Host Information
-                  </h4>
-                  <p className="font-bold text-slate-900">{selectedBooking.customerName || selectedBooking.applicantName}</p>
+                  <div className="flex items-center justify-between pb-1 border-b border-slate-100">
+                    <h4 className="font-bold uppercase text-[10px] tracking-wider text-slate-400">
+                      Host Information
+                    </h4>
+                    {!isEditingHost && (
+                      <button
+                        type="button"
+                        onClick={() => startEditingHost(selectedBooking)}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#173D35] hover:text-[#C9AA72] bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded-md border border-amber-200 transition-colors cursor-pointer"
+                        title="Edit Host Name, Mobile & WhatsApp Numbers"
+                      >
+                        <Edit2 className="w-3 h-3 text-[#C9AA72]" />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                  </div>
+                  <p className="font-bold text-slate-900 mt-1.5">{selectedBooking.customerName || selectedBooking.applicantName}</p>
                   {(() => {
                     const { primary, secondary, hasDualPhones } = getBookingPhones(selectedBooking);
                     return (
@@ -1603,6 +1745,9 @@ Ph:9448151878`;
                     );
                   })()}
                   {selectedBooking.email && <p className="text-slate-600">Email: {selectedBooking.email}</p>}
+                  {((selectedBooking as any).address || (selectedBooking as any).place) && (
+                    <p className="text-slate-600">Address: {(selectedBooking as any).address || (selectedBooking as any).place}</p>
+                  )}
                 </div>
 
                 <div className="p-3.5 bg-white rounded-lg border border-slate-200 space-y-1.5 flex flex-col justify-between">
@@ -1629,6 +1774,170 @@ Ph:9448151878`;
                   </div>
                 </div>
               </div>
+
+              {/* Dedicated Host Information Editor */}
+              {isEditingHost && (
+                <form
+                  onSubmit={handleSaveHostUpdate}
+                  className="p-4 rounded-xl bg-gradient-to-br from-emerald-50/70 via-white to-amber-50/50 border-2 border-emerald-300 shadow-sm space-y-3.5 animate-in fade-in zoom-in-95 duration-150"
+                >
+                  <div className="flex items-center justify-between pb-2 border-b border-emerald-200">
+                    <div className="flex items-center gap-2">
+                      <User className="w-4 h-4 text-[#173D35]" />
+                      <span className="font-bold text-sm text-slate-900">
+                        Edit Host &amp; Contact Information
+                      </span>
+                    </div>
+                    <span className="text-[10px] uppercase font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+                      Receipts &amp; WhatsApp Sync
+                    </span>
+                  </div>
+
+                  <p className="text-[11px] text-slate-600">
+                    Update the host&apos;s name, calling phone, optional WhatsApp / secondary number, email, or address without changing event dates or pricing.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-bold text-slate-800 mb-1">
+                        Customer / Host Full Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Ibrahim Salethoor"
+                        value={editHostForm.customerName}
+                        onChange={(e) => setEditHostForm({ ...editHostForm, customerName: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] bg-white font-semibold text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 mb-1">
+                        Primary Mobile Number (Call) *
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="tel"
+                          required
+                          placeholder="e.g. 9876543210 or +91 98765 43210"
+                          value={editHostForm.phone}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setEditHostForm({ ...editHostForm, phone: val });
+                            if (editHostPhoneError && validateIndianPhone(val).isValid) {
+                              setEditHostPhoneError(null);
+                            }
+                          }}
+                          className={`w-full px-3 py-2 text-xs rounded-xl border font-mono transition-colors focus:outline-none focus:ring-2 bg-white ${
+                            editHostPhoneError
+                              ? 'border-rose-500 bg-rose-50/40 text-rose-950 focus:ring-rose-500'
+                              : 'border-slate-300 focus:ring-[#173D35]'
+                          }`}
+                        />
+                        {editHostForm.phone && validateIndianPhone(editHostForm.phone).isValid && (
+                          <span className="absolute right-2.5 top-2 text-[10.5px] font-bold text-emerald-600 pointer-events-none">
+                            ✓ Valid
+                          </span>
+                        )}
+                      </div>
+                      {editHostPhoneError && (
+                        <p className="text-[11px] font-semibold text-rose-600 mt-1 flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{editHostPhoneError}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 mb-1">
+                        WhatsApp / Secondary Number <span className="text-slate-400 font-normal">(Optional)</span>
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="tel"
+                          placeholder="Leave blank if primary has WhatsApp"
+                          value={editHostForm.secondaryPhone}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setEditHostForm({ ...editHostForm, secondaryPhone: val });
+                            if (editHostSecondaryPhoneError && (!val.trim() || validateIndianPhone(val).isValid)) {
+                              setEditHostSecondaryPhoneError(null);
+                            }
+                          }}
+                          className={`w-full px-3 py-2 text-xs rounded-xl border font-mono transition-colors focus:outline-none focus:ring-2 bg-white ${
+                            editHostSecondaryPhoneError
+                              ? 'border-rose-500 bg-rose-50/40 text-rose-950 focus:ring-rose-500'
+                              : 'border-slate-300 focus:ring-emerald-600'
+                          }`}
+                        />
+                        {editHostForm.secondaryPhone && validateIndianPhone(editHostForm.secondaryPhone).isValid && (
+                          <span className="absolute right-2.5 top-2 text-[10.5px] font-bold text-emerald-600 pointer-events-none">
+                            ✓ WhatsApp
+                          </span>
+                        )}
+                      </div>
+                      {editHostSecondaryPhoneError ? (
+                        <p className="text-[11px] font-semibold text-rose-600 mt-1 flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{editHostSecondaryPhoneError}</span>
+                        </p>
+                      ) : (
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          Printed on Bills/Orders &amp; used first for WhatsApp button.
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 mb-1">
+                        Email Address <span className="text-slate-400 font-normal">(Optional)</span>
+                      </label>
+                      <input
+                        type="email"
+                        placeholder="e.g. host@example.com or desk@hhevents.in"
+                        value={editHostForm.email}
+                        onChange={(e) => setEditHostForm({ ...editHostForm, email: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] bg-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 mb-1">
+                        Address / Place <span className="text-slate-400 font-normal">(Optional)</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Salethoor, Bantwal (prints on Bills)"
+                        value={editHostForm.address}
+                        onChange={(e) => setEditHostForm({ ...editHostForm, address: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-emerald-200">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsEditingHost(false)}
+                      disabled={isSavingHost}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      variant="gold"
+                      size="sm"
+                      isLoading={isSavingHost}
+                      leftIcon={<Check className="w-3.5 h-3.5" />}
+                    >
+                      Save Host Info
+                    </Button>
+                  </div>
+                </form>
+              )}
 
               {/* Dedicated Reschedule & Package Editor */}
               {isEditingSchedule && (
