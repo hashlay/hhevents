@@ -63,7 +63,11 @@ import { BookingRequest } from '../../types';
 import { WhatsAppShareModal } from '../../components/ui/WhatsAppShareModal';
 import { EventOrderReceipt } from '../../components/ui/EventOrderReceipt';
 import { A4DocumentViewer } from '../../components/ui/A4DocumentViewer';
-import { shareEventOrderDirectly, downloadReceiptAsJpg } from '../../services/eventOrderShare';
+import {
+  shareEventOrderDirectly,
+  downloadReceiptAsJpg,
+  openPreparedWhatsAppWindow,
+} from '../../services/eventOrderShare';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
 import {
   RESERVATION_PACKAGE_OPTIONS,
@@ -95,6 +99,7 @@ export const AdminCalendarPage: React.FC<AdminCalendarPageProps> = ({ navigate }
   const [quickBookStep, setQuickBookStep] = useState<'form' | 'preview'>('form');
   const [pendingQuickBook, setPendingQuickBook] = useState<(BookingRequest & any) | null>(null);
   const [isSubmittingQuickBook, setIsSubmittingQuickBook] = useState(false);
+  const [isSharingConfirmQuickBook, setIsSharingConfirmQuickBook] = useState(false);
   const [isDownloadingQuickJpg, setIsDownloadingQuickJpg] = useState(false);
   const quickReceiptRef = React.useRef<HTMLDivElement>(null);
 
@@ -595,39 +600,74 @@ Ph:9448151878`;
     setQuickBookStep('preview');
   };
 
+  const finalizeAndResetQuickBookState = async () => {
+    const fresh = await syncBookingsFromServer();
+    setBookings(fresh);
+    await syncAvailabilityFromServer();
+    handleCloseQuickBook();
+    setQuickBookForm({
+      customerName: '',
+      phone: '',
+      secondaryPhone: '',
+      hall: selectedHall,
+      slot: 'day',
+      packageId: packageOptions[0]?.id || 'full-ac-hall',
+      packageName: packageOptions[0]?.name || 'Full AC Hall (Combined Campus)',
+      occasionCategory: 'Wedding / Nikah (Main Ceremony)',
+      customOccasion: '',
+      additionalNote: '',
+      estimatedRent: packageOptions[0]?.rent || 65000,
+      discountType: 'fixed',
+      discountValue: 0,
+      discountReason: '',
+      extraCharge: 0,
+      extraChargeReason: '',
+      advancePaid: 15000,
+    });
+  };
+
   const handleConfirmFinalQuickBook = async () => {
     if (!pendingQuickBook) return;
 
     setIsSubmittingQuickBook(true);
     try {
       await saveBookingAsync(pendingQuickBook);
-      const fresh = await syncBookingsFromServer();
-      setBookings(fresh);
-      await syncAvailabilityFromServer();
-      handleCloseQuickBook();
-      setQuickBookForm({
-        customerName: '',
-        phone: '',
-        secondaryPhone: '',
-        hall: selectedHall,
-        slot: 'day',
-        packageId: packageOptions[0]?.id || 'full-ac-hall',
-        packageName: packageOptions[0]?.name || 'Full AC Hall (Combined Campus)',
-        occasionCategory: 'Wedding / Nikah (Main Ceremony)',
-        customOccasion: '',
-        additionalNote: '',
-        estimatedRent: packageOptions[0]?.rent || 65000,
-        discountType: 'fixed',
-        discountValue: 0,
-        discountReason: '',
-        extraCharge: 0,
-        extraChargeReason: '',
-        advancePaid: 15000,
-      });
+      await finalizeAndResetQuickBookState();
       showToast(`Direct Reservation confirmed for ${pendingQuickBook.customerName} on ${pendingQuickBook.date}.`, 'success');
     } catch (err: any) {
       showToast(err?.message || 'Failed to save manual reservation.', 'error');
     } finally {
+      setIsSubmittingQuickBook(false);
+    }
+  };
+
+  const handleQuickConfirmAndShareWhatsApp = async () => {
+    if (!pendingQuickBook) return;
+
+    const { whatsappTarget } = getBookingPhones(pendingQuickBook);
+    if (!whatsappTarget) {
+      showToast('Customer phone number is missing.', 'error');
+      return;
+    }
+
+    const waPopup = openPreparedWhatsAppWindow();
+    setIsSharingConfirmQuickBook(true);
+    setIsSubmittingQuickBook(true);
+    try {
+      const savedBooking = await saveBookingAsync(pendingQuickBook);
+      await shareEventOrderDirectly({
+        booking: savedBooking || pendingQuickBook,
+        element: quickReceiptRef.current,
+        showToast,
+        signatureUrl,
+        preOpenedWindow: waPopup,
+      });
+      await finalizeAndResetQuickBookState();
+    } catch (err: any) {
+      if (waPopup && !waPopup.closed) waPopup.close();
+      showToast(err?.message || 'Failed to save manual reservation.', 'error');
+    } finally {
+      setIsSharingConfirmQuickBook(false);
       setIsSubmittingQuickBook(false);
     }
   };
@@ -1775,16 +1815,27 @@ Ph:9448151878`;
                     Print / Save PDF
                   </Button>
 
+                  <button
+                    type="button"
+                    disabled={isSubmittingQuickBook || isSharingConfirmQuickBook}
+                    onClick={handleQuickConfirmAndShareWhatsApp}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-60"
+                    title="Confirm & Reserve Booking, Download Event Order JPG & Open Customer WhatsApp Chat"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>{isSharingConfirmQuickBook ? 'Confirming & Sharing...' : 'Confirm & Share on WhatsApp'}</span>
+                  </button>
+
                   <Button
                     type="button"
                     variant="gold"
                     size="sm"
-                    disabled={isSubmittingQuickBook}
+                    disabled={isSubmittingQuickBook || isSharingConfirmQuickBook}
                     onClick={handleConfirmFinalQuickBook}
                     leftIcon={<Check className="w-4 h-4" />}
                     className="cursor-pointer text-xs font-bold"
                   >
-                    {isSubmittingQuickBook ? 'Reserving...' : '✓ Confirm & Reserve Now'}
+                    {isSubmittingQuickBook && !isSharingConfirmQuickBook ? 'Reserving...' : '✓ Confirm & Reserve Now'}
                   </Button>
                 </div>
               </div>

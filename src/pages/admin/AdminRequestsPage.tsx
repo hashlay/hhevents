@@ -28,6 +28,7 @@ import {
   Moon,
   ArrowLeft,
   Download,
+  MessageSquare,
 } from 'lucide-react';
 import { AdminLayout } from '../../components/layout/AdminLayout';
 import { Card } from '../../components/ui/Card';
@@ -39,7 +40,11 @@ import { InvoiceModal } from '../../components/ui/InvoiceModal';
 import { WhatsAppShareModal } from '../../components/ui/WhatsAppShareModal';
 import { EventOrderReceipt } from '../../components/ui/EventOrderReceipt';
 import { A4DocumentViewer } from '../../components/ui/A4DocumentViewer';
-import { shareEventOrderDirectly, downloadReceiptAsJpg } from '../../services/eventOrderShare';
+import {
+  shareEventOrderDirectly,
+  downloadReceiptAsJpg,
+  openPreparedWhatsAppWindow,
+} from '../../services/eventOrderShare';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
@@ -250,6 +255,7 @@ Ph:9448151878`;
   const [createModalStep, setCreateModalStep] = useState<'form' | 'preview'>('form');
   const [pendingReservation, setPendingReservation] = useState<(BookingRequest & any) | null>(null);
   const [isSubmittingReservation, setIsSubmittingReservation] = useState(false);
+  const [isSharingConfirmReservation, setIsSharingConfirmReservation] = useState(false);
   const [isDownloadingPreviewJpg, setIsDownloadingPreviewJpg] = useState(false);
   const previewReceiptRef = React.useRef<HTMLDivElement>(null);
 
@@ -732,10 +738,35 @@ Ph:9448151878`;
     setCreateModalStep('preview');
   };
 
-  const handleFinalConfirmReservation = async () => {
-    if (!pendingReservation) return;
+  const resetCreateReservationModal = () => {
+    setIsCreateModalOpen(false);
+    setCreateModalStep('form');
+    setPendingReservation(null);
+    setCreateForm({
+      date: new Date().toISOString().slice(0, 10),
+      hall: packageOptions[0]?.hall || 'both',
+      slot: 'day',
+      packageId: packageOptions[0]?.id || 'full-ac-hall',
+      packageName: packageOptions[0]?.name || 'Full AC Hall (Combined Campus)',
+      occasionCategory: 'Wedding / Nikah (Main Ceremony)',
+      customOccasion: '',
+      additionalNote: '',
+      customerName: '',
+      phone: '',
+      secondaryPhone: '',
+      estimatedRent: packageOptions[0]?.rent || 65000,
+      discountType: 'fixed',
+      discountValue: 0,
+      discountReason: '',
+      extraCharge: 0,
+      extraChargeReason: '',
+      advancePaid: 15000,
+      notes: 'Wedding / Nikah (Main Ceremony)',
+    });
+  };
 
-    setIsSubmittingReservation(true);
+  const submitPendingReservationToServer = async (): Promise<BookingRequest | null> => {
+    if (!pendingReservation) return null;
     try {
       const res = await fetch('/api/bookings', {
         method: 'POST',
@@ -749,38 +780,64 @@ Ph:9448151878`;
       if (!res.ok) {
         const data = await res.json();
         showToast(data.error || 'Failed to create reservation', 'error');
+        return null;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      return (data?.booking ? { ...pendingReservation, ...data.booking } : pendingReservation) as BookingRequest;
+    } catch {
+      showToast('Error connecting to server', 'error');
+      return null;
+    }
+  };
+
+  const handleFinalConfirmReservation = async () => {
+    if (!pendingReservation) return;
+
+    setIsSubmittingReservation(true);
+    try {
+      const savedBooking = await submitPendingReservationToServer();
+      if (!savedBooking) return;
+
+      showToast(`Reservation successfully confirmed for ${savedBooking.customerName}!`, 'success');
+      resetCreateReservationModal();
+      await loadBookings();
+    } finally {
+      setIsSubmittingReservation(false);
+    }
+  };
+
+  const handleConfirmAndShareWhatsApp = async () => {
+    if (!pendingReservation) return;
+
+    const { whatsappTarget } = getBookingPhones(pendingReservation);
+    if (!whatsappTarget) {
+      showToast('Customer phone number is missing.', 'error');
+      return;
+    }
+
+    const waPopup = openPreparedWhatsAppWindow();
+    setIsSharingConfirmReservation(true);
+    setIsSubmittingReservation(true);
+    try {
+      const savedBooking = await submitPendingReservationToServer();
+      if (!savedBooking) {
+        if (waPopup && !waPopup.closed) waPopup.close();
         return;
       }
 
-      showToast(`Reservation successfully confirmed for ${pendingReservation.customerName}!`, 'success');
-      setIsCreateModalOpen(false);
-      setCreateModalStep('form');
-      setPendingReservation(null);
-      setCreateForm({
-        date: new Date().toISOString().slice(0, 10),
-        hall: packageOptions[0]?.hall || 'both',
-        slot: 'day',
-        packageId: packageOptions[0]?.id || 'full-ac-hall',
-        packageName: packageOptions[0]?.name || 'Full AC Hall (Combined Campus)',
-        occasionCategory: 'Wedding / Nikah (Main Ceremony)',
-        customOccasion: '',
-        additionalNote: '',
-        customerName: '',
-        phone: '',
-        secondaryPhone: '',
-        estimatedRent: packageOptions[0]?.rent || 65000,
-        discountType: 'fixed',
-        discountValue: 0,
-        discountReason: '',
-        extraCharge: 0,
-        extraChargeReason: '',
-        advancePaid: 15000,
-        notes: 'Wedding / Nikah (Main Ceremony)',
+      await shareEventOrderDirectly({
+        booking: savedBooking,
+        element: previewReceiptRef.current,
+        showToast,
+        signatureUrl,
+        preOpenedWindow: waPopup,
       });
+
+      resetCreateReservationModal();
       await loadBookings();
-    } catch {
-      showToast('Error connecting to server', 'error');
     } finally {
+      setIsSharingConfirmReservation(false);
       setIsSubmittingReservation(false);
     }
   };
@@ -4046,16 +4103,27 @@ Ph:9448151878`;
                     Print / Save PDF
                   </Button>
 
+                  <button
+                    type="button"
+                    disabled={isSubmittingReservation || isSharingConfirmReservation}
+                    onClick={handleConfirmAndShareWhatsApp}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-60"
+                    title="Confirm & Reserve Booking, Download Event Order JPG & Open Customer WhatsApp Chat"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>{isSharingConfirmReservation ? 'Confirming & Sharing...' : 'Confirm & Share on WhatsApp'}</span>
+                  </button>
+
                   <Button
                     type="button"
                     variant="gold"
                     size="sm"
-                    disabled={isSubmittingReservation}
+                    disabled={isSubmittingReservation || isSharingConfirmReservation}
                     onClick={handleFinalConfirmReservation}
                     leftIcon={<Check className="w-4 h-4" />}
                     className="cursor-pointer text-xs font-bold"
                   >
-                    {isSubmittingReservation ? 'Reserving...' : '✓ Confirm & Reserve Now'}
+                    {isSubmittingReservation && !isSharingConfirmReservation ? 'Reserving...' : '✓ Confirm & Reserve Now'}
                   </Button>
                 </div>
               </div>

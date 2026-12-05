@@ -252,18 +252,40 @@ export async function downloadReceiptAsJpg(
  *    and immediately downloads it to the admin's device.
  * 3. Copies the image to system clipboard (as PNG) so the admin can simply press Ctrl+V in WhatsApp Web.
  */
+/**
+ * Synchronously opens a placeholder tab during a click handler so browsers do not
+ * block WhatsApp navigation after awaiting an async booking confirmation call.
+ */
+export function openPreparedWhatsAppWindow(): Window | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const popup = window.open('', '_blank');
+    if (popup) {
+      popup.document.write(
+        '<!doctype html><html><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#173d35;"><div style="text-align:center;padding:24px;"><p style="font-weight:700;font-size:16px;margin:0 0 6px;">Confirming Reservation &amp; Preparing WhatsApp...</p><p style="font-size:13px;color:#475569;margin:0;">Please wait a moment.</p></div></body></html>'
+      );
+      popup.document.close();
+    }
+    return popup;
+  } catch {
+    return null;
+  }
+}
+
 export async function shareEventOrderDirectly({
   booking,
   element,
   showToast,
   signatureUrl,
   targetPhoneOverride,
+  preOpenedWindow,
 }: {
   booking: BookingRequest;
   element?: HTMLElement | null;
   showToast?: (msg: string, type: 'success' | 'error' | 'info') => void;
   signatureUrl?: string;
   targetPhoneOverride?: string;
+  preOpenedWindow?: Window | null;
 }): Promise<void> {
   const { whatsappTarget } = getBookingPhones(booking);
   const cleanPhone = (targetPhoneOverride || whatsappTarget || '')
@@ -271,6 +293,9 @@ export async function shareEventOrderDirectly({
     .slice(-10);
 
   if (!cleanPhone) {
+    if (preOpenedWindow && !preOpenedWindow.closed) {
+      preOpenedWindow.close();
+    }
     showToast?.('Customer phone number is missing or invalid.', 'error');
     return;
   }
@@ -279,9 +304,13 @@ export async function shareEventOrderDirectly({
   const caption = buildEventOrderCaption(booking);
   const docTypeLabel = isCompleted ? 'Invoice Bill' : 'Event Order';
 
-  // 1. Instantly open customer's WhatsApp chat in a new tab without delay
+  // 1. Instantly open or navigate customer's WhatsApp chat
   const whatsappUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(caption)}`;
-  window.open(whatsappUrl, '_blank');
+  if (preOpenedWindow && !preOpenedWindow.closed) {
+    preOpenedWindow.location.href = whatsappUrl;
+  } else {
+    window.open(whatsappUrl, '_blank');
+  }
 
   // 2. Concurrently render and trigger immediate JPG download to admin device
   const activeSig =
