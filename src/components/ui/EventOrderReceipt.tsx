@@ -1,6 +1,7 @@
 import React from 'react';
 import { BookingRequest } from '../../types';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
+import { getBookingPhones } from '../../services/bookingStorage';
 
 export interface EventOrderReceiptProps {
   booking: BookingRequest;
@@ -246,20 +247,32 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
         {/* Content Details */}
         <div className="grid grid-cols-2 p-3 text-slate-800 leading-relaxed gap-2">
           <div>
-            <div className="font-bold text-sm text-slate-900">
-              {evDateShortHeader} {booking.customerName}
-            </div>
-            {isBillMode && ((booking as any).address || (booking as any).place) && (
-              <div className="text-xs text-slate-700 mt-0.5">
-                {(booking as any).address || (booking as any).place}
-              </div>
-            )}
-            <div className="text-xs mt-1 text-slate-800">
-              Contact No. : <strong className="font-mono text-slate-900">{booking.phone}</strong>
-            </div>
-            {booking.email && booking.email !== 'desk@hhevents.in' && (
-              <div className="text-[11px] text-slate-500 font-mono mt-0.5">{booking.email}</div>
-            )}
+            {(() => {
+              const { primary: primaryPhone, secondary: secondaryPhone, hasDualPhones } = getBookingPhones(booking);
+              return (
+                <>
+                  <div className="font-bold text-sm text-slate-900">
+                    {evDateShortHeader} {booking.customerName}
+                  </div>
+                  {isBillMode && ((booking as any).address || (booking as any).place) && (
+                    <div className="text-xs text-slate-700 mt-0.5">
+                      {(booking as any).address || (booking as any).place}
+                    </div>
+                  )}
+                  <div className="text-xs mt-1 text-slate-800">
+                    Contact No. : <strong className="font-mono text-slate-900">{primaryPhone || booking.phone}</strong>
+                  </div>
+                  {hasDualPhones && (
+                    <div className="text-xs mt-0.5 text-slate-800">
+                      WhatsApp / Alt. : <strong className="font-mono text-slate-900">{secondaryPhone}</strong>
+                    </div>
+                  )}
+                  {booking.email && booking.email !== 'desk@hhevents.in' && (
+                    <div className="text-[11px] text-slate-500 font-mono mt-0.5">{booking.email}</div>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
           <div className="text-right space-y-0.5 text-xs">

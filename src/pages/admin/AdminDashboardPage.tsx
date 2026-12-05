@@ -21,6 +21,7 @@ import { Button } from '../../components/ui/Button';
 import { Dialog } from '../../components/ui/Dialog';
 import { BookingStatusBadge } from '../../components/ui/Badge';
 import { getBookings, checkSlotAvailability } from '../../services/storageService';
+import { getBookingPhones } from '../../services/bookingStorage';
 import { useToast } from '../../context/ToastContext';
 import { BookingRequest } from '../../types';
 import { WhatsAppShareModal } from '../../components/ui/WhatsAppShareModal';
@@ -783,9 +784,14 @@ Ph:9448151878`;
                     <span className="text-sm font-bold text-slate-900">
                       {b.customerName || 'Customer'}
                     </span>
-                    <span className="text-xs font-mono font-medium text-slate-500">
-                      ({b.phone})
-                    </span>
+                    {(() => {
+                      const { primary, secondary, hasDualPhones } = getBookingPhones(b);
+                      return (
+                        <span className="text-xs font-mono font-medium text-slate-500">
+                          ({primary}{hasDualPhones ? ` • WA: ${secondary}` : ''})
+                        </span>
+                      );
+                    })()}
                     <BookingStatusBadge status={b.status} />
                   </div>
                   <div className="text-xs text-slate-600 flex flex-wrap items-center gap-2">
@@ -829,22 +835,23 @@ Ph:9448151878`;
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                  {b.phone && (
+                  {getBookingPhones(b).whatsappTarget && (
                     <button
                       type="button"
                       onClick={() => setWhatsAppBooking(b)}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 transition-colors cursor-pointer shadow-2xs"
-                      title="Share Event Order via WhatsApp"
+                      title={`Share Event Order via WhatsApp (${getBookingPhones(b).whatsappTarget})`}
                     >
                       <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                       <span>WhatsApp</span>
                     </button>
                   )}
 
-                  {b.phone && (
+                  {getBookingPhones(b).primary && (
                     <a
-                      href={`tel:${b.phone}`}
+                      href={`tel:${getBookingPhones(b).primary}`}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition-colors"
+                      title={`Call Primary (${getBookingPhones(b).primary})`}
                     >
                       <Phone className="w-3.5 h-3.5 text-slate-500" />
                       <span>Call</span>

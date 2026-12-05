@@ -2,6 +2,7 @@ import html2canvas from 'html2canvas';
 import { BookingRequest } from '../types';
 import { renderReceiptToBlob } from './receiptCanvasRenderer';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from './defaultSignature';
+import { getBookingPhones } from './bookingStorage';
 
 /**
  * Builds the comprehensive official WhatsApp message for the confirmed Event Order or completed Bill.
@@ -256,13 +257,16 @@ export async function shareEventOrderDirectly({
   element,
   showToast,
   signatureUrl,
+  targetPhoneOverride,
 }: {
   booking: BookingRequest;
   element?: HTMLElement | null;
   showToast?: (msg: string, type: 'success' | 'error' | 'info') => void;
   signatureUrl?: string;
+  targetPhoneOverride?: string;
 }): Promise<void> {
-  const cleanPhone = (booking.phone || (booking as any).applicantPhone || '')
+  const { whatsappTarget } = getBookingPhones(booking);
+  const cleanPhone = (targetPhoneOverride || whatsappTarget || '')
     .replace(/\D/g, '')
     .slice(-10);
 

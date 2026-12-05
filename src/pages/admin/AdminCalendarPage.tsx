@@ -38,6 +38,7 @@ import {
   generateBookingId,
   checkSlotAvailability,
   validateIndianPhone,
+  getBookingPhones,
 } from '../../services/bookingStorage';
 import { syncBookingsFromServer, saveBookingAsync } from '../../services/storageService';
 import {
@@ -98,16 +99,19 @@ export const AdminCalendarPage: React.FC<AdminCalendarPageProps> = ({ navigate }
   const quickReceiptRef = React.useRef<HTMLDivElement>(null);
 
   const [quickPhoneError, setQuickPhoneError] = useState<string | null>(null);
+  const [quickSecondaryPhoneError, setQuickSecondaryPhoneError] = useState<string | null>(null);
 
   const handleCloseQuickBook = () => {
     setIsQuickBookModalOpen(false);
     setQuickBookStep('form');
     setPendingQuickBook(null);
     setQuickPhoneError(null);
+    setQuickSecondaryPhoneError(null);
   };
   const [quickBookForm, setQuickBookForm] = useState<{
     customerName: string;
     phone: string;
+    secondaryPhone: string;
     hall: HallTarget;
     slot: SlotTarget;
     packageId: string;
@@ -125,6 +129,7 @@ export const AdminCalendarPage: React.FC<AdminCalendarPageProps> = ({ navigate }
   }>({
     customerName: '',
     phone: '',
+    secondaryPhone: '',
     hall: 'both',
     slot: 'day',
     packageId: 'full-ac-hall',
@@ -506,6 +511,18 @@ Ph:9448151878`;
     }
     setQuickPhoneError(null);
 
+    let cleanSecondaryPhone = '';
+    if (quickBookForm.secondaryPhone.trim()) {
+      const secValidation = validateIndianPhone(quickBookForm.secondaryPhone);
+      if (!secValidation.isValid) {
+        setQuickSecondaryPhoneError(secValidation.errorMessage || 'Optional WhatsApp/secondary phone must be a valid 10-digit Indian number (or leave blank)');
+        showToast(secValidation.errorMessage || 'Invalid secondary WhatsApp number', 'error', 'Invalid WhatsApp Number');
+        return;
+      }
+      cleanSecondaryPhone = secValidation.clean10 === phoneValidation.clean10 ? '' : secValidation.clean10;
+    }
+    setQuickSecondaryPhoneError(null);
+
     const conflict = checkSlotAvailability(quickBookForm.hall, selectedDate, quickBookForm.slot, 'admin_direct');
     if (!conflict.available) {
       showToast(conflict.conflictReason || 'Conflict detected: Requested slot is already occupied on this date.', 'error');
@@ -538,6 +555,8 @@ Ph:9448151878`;
       id: bookingId,
       customerName: quickBookForm.customerName.trim(),
       phone: phoneValidation.clean10,
+      secondaryPhone: cleanSecondaryPhone || undefined,
+      whatsappPhone: cleanSecondaryPhone || undefined,
       email: 'desk@hhevents.in',
       hall: quickBookForm.hall as any,
       hallSelection: quickBookForm.hall as any,
@@ -589,6 +608,7 @@ Ph:9448151878`;
       setQuickBookForm({
         customerName: '',
         phone: '',
+        secondaryPhone: '',
         hall: selectedHall,
         slot: 'day',
         packageId: packageOptions[0]?.id || 'full-ac-hall',
@@ -834,20 +854,20 @@ Ph:9448151878`;
                       </div>
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          {dayBooking.phone && (
+                          {getBookingPhones(dayBooking).whatsappTarget && (
                             <>
                               <button
                                 type="button"
                                 onClick={() => handleDirectWhatsAppShare(dayBooking)}
                                 className="p-1.5 rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 cursor-pointer shadow-2xs"
-                                title="Direct Share Event Order via WhatsApp"
+                                title={`Direct Share Event Order via WhatsApp (${getBookingPhones(dayBooking).whatsappTarget})`}
                               >
                                 <MessageSquare className="w-3.5 h-3.5" />
                               </button>
                               <a
-                                href={`tel:${dayBooking.phone}`}
+                                href={`tel:${getBookingPhones(dayBooking).primary}`}
                                 className="p-1.5 rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200"
-                                title="Call Customer"
+                                title={`Call Customer (${getBookingPhones(dayBooking).primary})`}
                               >
                                 <Phone className="w-3.5 h-3.5" />
                               </a>
@@ -1019,20 +1039,20 @@ Ph:9448151878`;
                       </div>
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          {eveningBooking.phone && (
+                          {getBookingPhones(eveningBooking).whatsappTarget && (
                             <>
                               <button
                                 type="button"
                                 onClick={() => handleDirectWhatsAppShare(eveningBooking)}
                                 className="p-1.5 rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 cursor-pointer shadow-2xs"
-                                title="Direct Share Event Order via WhatsApp"
+                                title={`Direct Share Event Order via WhatsApp (${getBookingPhones(eveningBooking).whatsappTarget})`}
                               >
                                 <MessageSquare className="w-3.5 h-3.5" />
                               </button>
                               <a
-                                href={`tel:${eveningBooking.phone}`}
+                                href={`tel:${getBookingPhones(eveningBooking).primary}`}
                                 className="p-1.5 rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200"
-                                title="Call Customer"
+                                title={`Call Customer (${getBookingPhones(eveningBooking).primary})`}
                               >
                                 <Phone className="w-3.5 h-3.5" />
                               </a>
@@ -1414,6 +1434,48 @@ Ph:9448151878`;
                 ) : (
                   <p className="text-[10px] text-slate-400 mt-1">
                     Accepts 10-digit Indian mobile number or +91 followed by 10 digits
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  WhatsApp / Secondary Number <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="tel"
+                    placeholder="Optional separate WhatsApp / Alt. mobile (e.g. 9876543210)"
+                    value={quickBookForm.secondaryPhone}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setQuickBookForm({ ...quickBookForm, secondaryPhone: val });
+                      if (quickSecondaryPhoneError) {
+                        if (!val.trim() || validateIndianPhone(val).isValid) {
+                          setQuickSecondaryPhoneError(null);
+                        }
+                      }
+                    }}
+                    className={`w-full px-3 py-2 text-xs rounded-xl border font-mono transition-colors focus:outline-none focus:ring-2 ${
+                      quickSecondaryPhoneError
+                        ? 'border-rose-500 bg-rose-50/50 text-rose-950 focus:ring-rose-500 focus:border-rose-500'
+                        : 'border-slate-300 focus:ring-emerald-600'
+                    }`}
+                  />
+                  {quickBookForm.secondaryPhone && validateIndianPhone(quickBookForm.secondaryPhone).isValid && (
+                    <span className="absolute right-2.5 top-2 text-[11px] font-bold text-emerald-600 pointer-events-none">
+                      ✓ Valid WhatsApp
+                    </span>
+                  )}
+                </div>
+                {quickSecondaryPhoneError ? (
+                  <p className="text-[11px] font-semibold text-rose-600 mt-1 flex items-center gap-1 animate-in fade-in">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{quickSecondaryPhoneError}</span>
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Leave blank if primary number is on WhatsApp. If entered, WhatsApp button opens this chat.
                   </p>
                 )}
               </div>

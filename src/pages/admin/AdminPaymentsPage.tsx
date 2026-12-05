@@ -42,6 +42,7 @@ interface ExtendedPaymentTransaction {
   // Augmented customer booking fields
   customerName: string;
   phone: string;
+  secondaryPhone?: string;
   eventDate?: string;
   hall?: string;
   slot?: string;
@@ -136,6 +137,7 @@ export const AdminPaymentsPage: React.FC<{ navigate: (path: string) => void }> =
       id: b.id,
       customerName: b.customerName || bObj.applicantName || 'Customer',
       phone: b.phone || bObj.applicantPhone || '',
+      secondaryPhone: bObj.whatsappPhone || bObj.secondaryPhone || '',
       eventDate: b.date || bObj.eventDate || '',
       slot: b.slot || bObj.timeSlot || '',
       hall: b.hall || bObj.hallSelection || '',
@@ -163,6 +165,7 @@ export const AdminPaymentsPage: React.FC<{ navigate: (path: string) => void }> =
       createdAt: p.createdAt || acc.booking.submittedAt || new Date().toISOString(),
       customerName: acc.customerName,
       phone: acc.phone,
+      secondaryPhone: acc.secondaryPhone,
       eventDate: acc.eventDate,
       hall: acc.hall,
       slot: acc.slot,
@@ -186,6 +189,7 @@ export const AdminPaymentsPage: React.FC<{ navigate: (path: string) => void }> =
       !q ||
       tx.customerName.toLowerCase().includes(q) ||
       tx.phone.includes(q) ||
+      (tx.secondaryPhone && tx.secondaryPhone.includes(q)) ||
       tx.bookingId.toLowerCase().includes(q) ||
       (tx.receiptNumber && tx.receiptNumber.toLowerCase().includes(q)) ||
       (tx.referenceNo && tx.referenceNo.toLowerCase().includes(q));
@@ -208,6 +212,7 @@ export const AdminPaymentsPage: React.FC<{ navigate: (path: string) => void }> =
       !q ||
       acc.customerName.toLowerCase().includes(q) ||
       acc.phone.includes(q) ||
+      (acc.secondaryPhone && acc.secondaryPhone.includes(q)) ||
       acc.id.toLowerCase().includes(q)
     );
   });
@@ -559,6 +564,11 @@ export const AdminPaymentsPage: React.FC<{ navigate: (path: string) => void }> =
                               <Phone className="w-3 h-3 text-slate-400" />
                               {tx.phone}
                             </a>
+                            {tx.secondaryPhone && tx.secondaryPhone !== tx.phone && (
+                              <span className="text-[10.5px] font-mono text-emerald-700 block mt-0.5">
+                                WA: {tx.secondaryPhone}
+                              </span>
+                            )}
                           </td>
 
                           <td className="p-3.5 whitespace-nowrap">
@@ -677,6 +687,11 @@ export const AdminPaymentsPage: React.FC<{ navigate: (path: string) => void }> =
                           <Phone className="w-3.5 h-3.5 text-slate-400" />
                           {acc.phone}
                         </a>
+                        {acc.secondaryPhone && acc.secondaryPhone !== acc.phone && (
+                          <span className="text-[11px] font-mono text-emerald-700 font-semibold block mt-0.5">
+                            WA: {acc.secondaryPhone}
+                          </span>
+                        )}
                       </div>
 
                       <span

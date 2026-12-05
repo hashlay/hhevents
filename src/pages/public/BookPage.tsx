@@ -224,6 +224,7 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
   // Customer Contact Fields
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
+  const [secondaryPhone, setSecondaryPhone] = useState('');
   const [email, setEmail] = useState('');
   const [eventType, setEventType] = useState('wedding');
   const [expectedAttendees, setExpectedAttendees] = useState<number | ''>('');
@@ -503,6 +504,13 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
         showToast(phoneValidation.errorMessage || 'Please enter a valid 10-digit Indian mobile phone number (or +91 with 10 digits).', 'error');
         return;
       }
+      if (secondaryPhone.trim()) {
+        const secValidation = validateIndianPhone(secondaryPhone);
+        if (!secValidation.isValid) {
+          showToast(secValidation.errorMessage || 'Optional WhatsApp / secondary number must be a valid 10-digit Indian number (or leave blank).', 'error');
+          return;
+        }
+      }
       setCurrentStep('summary');
     }
   };
@@ -523,9 +531,18 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
 
     setIsSubmitting(true);
     const validPhone = validateIndianPhone(phone);
+    const validSecondaryPhone = secondaryPhone.trim() ? validateIndianPhone(secondaryPhone) : null;
+    const primaryClean = validPhone.clean10 || phone.trim();
+    const secondaryClean =
+      validSecondaryPhone && validSecondaryPhone.isValid && validSecondaryPhone.clean10 !== primaryClean
+        ? validSecondaryPhone.clean10
+        : '';
+
     const bookingPayload = {
       customerName: customerName.trim(),
-      phone: validPhone.clean10 || phone.trim(),
+      phone: primaryClean,
+      secondaryPhone: secondaryClean || undefined,
+      whatsappPhone: secondaryClean || undefined,
       email: email.trim(),
       packageId: currentPackage?.id || selectedPackageId,
       hallSelection: hallPreference,
@@ -565,6 +582,8 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
       id: `BK-${Date.now().toString(36).toUpperCase()}-${randomHex}`,
       customerName: bookingPayload.customerName,
       phone: bookingPayload.phone,
+      secondaryPhone: bookingPayload.secondaryPhone,
+      whatsappPhone: bookingPayload.whatsappPhone,
       email: bookingPayload.email,
       date: bookingPayload.date,
       slot: bookingPayload.slot as SlotType,
@@ -1359,16 +1378,32 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
 
               <div className="space-y-1.5">
                 <label className="text-xs font-bold uppercase tracking-wide text-slate-700 block">
-                  Mobile Phone Number *
+                  Mobile Phone Number (Call) *
                 </label>
                 <input
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="e.g. 9876543210"
+                  placeholder="e.g. 9876543210 or +91 98765 43210"
                   className="w-full px-4 py-3 rounded-2xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#C9AA72]"
                   required
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-700 block">
+                  WhatsApp / Secondary Number <span className="text-slate-400 font-normal normal-case">(Optional)</span>
+                </label>
+                <input
+                  type="tel"
+                  value={secondaryPhone}
+                  onChange={(e) => setSecondaryPhone(e.target.value)}
+                  placeholder="If WhatsApp is on another number (optional)"
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+                <p className="text-[11px] text-slate-500">
+                  Leave blank if your main mobile number is also on WhatsApp.
+                </p>
               </div>
 
               <div className="space-y-1.5">
@@ -1485,6 +1520,16 @@ export const BookPage: React.FC<BookPageProps> = ({ navigate }) => {
                     <span className="text-slate-500">Climate:</span>
                     <strong className="text-slate-900">{currentPackage?.acType}</strong>
                   </div>
+                  <div className="flex justify-between py-1 border-b border-slate-200">
+                    <span className="text-slate-500">Primary Mobile:</span>
+                    <strong className="text-slate-900 font-mono">{phone}</strong>
+                  </div>
+                  {secondaryPhone.trim() && (
+                    <div className="flex justify-between py-1 border-b border-slate-200">
+                      <span className="text-slate-500">WhatsApp / Alt. No.:</span>
+                      <strong className="text-emerald-700 font-mono">{secondaryPhone.trim()}</strong>
+                    </div>
+                  )}
                   <div className="flex justify-between py-1">
                     <span className="text-slate-500">Kitchen:</span>
                     <strong className="text-emerald-700">Included without extra charge</strong>

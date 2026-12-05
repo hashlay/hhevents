@@ -246,6 +246,17 @@ export const TrackBookingPage: React.FC<{ navigate: (path: string) => void }> = 
                 <div>
                   <span className="text-[#737373] block uppercase">Host Name</span>
                   <span className="font-bold text-[#252525] text-sm">{booking.customerName}</span>
+                  {(booking as any).phone && (
+                    <span className="block font-mono text-[11px] text-slate-500 mt-0.5">
+                      {(booking as any).phone}
+                      {((booking as any).whatsappPhone || (booking as any).secondaryPhone) &&
+                        ((booking as any).whatsappPhone || (booking as any).secondaryPhone) !== (booking as any).phone && (
+                          <span className="text-emerald-700 block">
+                            WA: {(booking as any).whatsappPhone || (booking as any).secondaryPhone}
+                          </span>
+                        )}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="text-[#737373] block uppercase">Package</span>

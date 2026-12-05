@@ -433,6 +433,8 @@ apiRouter.post("/bookings", async (req: Request, res: Response) => {
     const {
       customerName,
       phone,
+      secondaryPhone,
+      whatsappPhone,
       email,
       packageId,
       hallSelection: rawHallSelection,
@@ -544,10 +546,13 @@ apiRouter.post("/bookings", async (req: Request, res: Response) => {
     const rawReason = req.body.customDiscountReason || req.body.discountReason;
     const discountReasonText = rawReason ? rawReason.trim() : (discountAmount > 0 ? "Special Discount" : undefined);
 
+    const cleanSecondaryRaw = (whatsappPhone || secondaryPhone || "").trim();
     const newBooking: BookingRecord = {
       id: bookingId,
       customerName: customerName.trim(),
       phone: phone.trim(),
+      secondaryPhone: cleanSecondaryRaw || undefined,
+      whatsappPhone: cleanSecondaryRaw || undefined,
       email: (email || "").trim(),
       packageId: packageId || (hallSelection === "both" ? "full-ac-hall" : "single-ac-hall"),
       packageName: pkgName,
@@ -647,7 +652,10 @@ apiRouter.get("/bookings/track", async (req: Request, res: Response) => {
     const bId = (b.id || "").toUpperCase();
     if (!cleanPhone) return bId === cleanId;
     const bPhone = (b.phone || "").replace(/\D/g, "");
-    return bId === cleanId && (bPhone.endsWith(cleanPhone) || cleanPhone.endsWith(bPhone));
+    const bAlt = ((b as any).whatsappPhone || (b as any).secondaryPhone || "").replace(/\D/g, "");
+    const matchesPrimary = !!bPhone && (bPhone.endsWith(cleanPhone) || cleanPhone.endsWith(bPhone));
+    const matchesAlt = !!bAlt && (bAlt.endsWith(cleanPhone) || cleanPhone.endsWith(bAlt));
+    return bId === cleanId && (matchesPrimary || matchesAlt);
   });
 
   if (!found) {
@@ -657,6 +665,9 @@ apiRouter.get("/bookings/track", async (req: Request, res: Response) => {
   res.json({
     id: found.id,
     customerName: found.customerName,
+    phone: found.phone,
+    secondaryPhone: (found as any).secondaryPhone || (found as any).whatsappPhone,
+    whatsappPhone: (found as any).whatsappPhone || (found as any).secondaryPhone,
     packageName: found.packageName,
     hallSelection: found.hallSelection,
     acOption: found.acOption,
@@ -687,6 +698,8 @@ apiRouter.get("/orders/:id", async (req: Request, res: Response) => {
       id: found.id,
       customerName: found.customerName,
       phone: found.phone,
+      secondaryPhone: (found as any).secondaryPhone || (found as any).whatsappPhone,
+      whatsappPhone: (found as any).whatsappPhone || (found as any).secondaryPhone,
       email: found.email,
       packageId: found.packageId,
       packageName: found.packageName,
@@ -785,6 +798,9 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req: Reques
     discountReason,
     extraCharge,
     extraChargeReason,
+    phone,
+    secondaryPhone,
+    whatsappPhone,
   } = req.body;
 
   const db = await getDb();
@@ -854,6 +870,15 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req: Reques
   if (targetPackageId) {
     booking.packageId = targetPackageId;
     booking.packageName = targetPackageName;
+  }
+
+  if (phone && typeof phone === "string" && phone.trim()) {
+    booking.phone = phone.trim();
+  }
+  if (secondaryPhone !== undefined || whatsappPhone !== undefined) {
+    const cleanAlt = ((whatsappPhone ?? secondaryPhone) || "").trim();
+    booking.secondaryPhone = cleanAlt || undefined;
+    booking.whatsappPhone = cleanAlt || undefined;
   }
 
   // Handle pricing update if package changed or custom packagePrice was submitted

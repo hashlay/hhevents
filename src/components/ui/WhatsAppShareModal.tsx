@@ -17,6 +17,7 @@ import { EventOrderReceipt } from './EventOrderReceipt';
 import { useToast } from '../../context/ToastContext';
 import { buildEventOrderCaption } from '../../services/eventOrderShare';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
+import { getBookingPhones } from '../../services/bookingStorage';
 
 interface WhatsAppShareModalProps {
   isOpen: boolean;
@@ -42,6 +43,16 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
   const [canNativeShare, setCanNativeShare] = useState(false);
   const [signatureUrl, setSignatureUrl] = useState<string>(DEFAULT_AUTHORIZED_SIGNATURE);
   const [signatoryDesignation, setSignatoryDesignation] = useState<string>('Authorized Signatory');
+  const [selectedPhone, setSelectedPhone] = useState<string>('');
+
+  const { primary: primaryPhone, secondary: secondaryPhone, whatsappTarget, hasDualPhones } =
+    booking ? getBookingPhones(booking) : { primary: '', secondary: '', whatsappTarget: '', hasDualPhones: false };
+
+  useEffect(() => {
+    if (isOpen && booking) {
+      setSelectedPhone(getBookingPhones(booking).whatsappTarget);
+    }
+  }, [isOpen, booking?.id]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -76,7 +87,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
   }, [isOpen]);
 
   // Clean phone and message builder
-  const getCleanPhone = () => (booking?.phone || '').replace(/\D/g, '').slice(-10);
+  const getCleanPhone = () => (selectedPhone || whatsappTarget || '').replace(/\D/g, '').slice(-10);
 
   const getEventDateInfo = () => {
     if (!booking) return { shortDate: '1-1-2027', dayOfWeek: 'Friday', sessionName: 'Day' };
@@ -345,11 +356,38 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
         </div>
 
         {/* Message Preview Box */}
-        <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
-          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+        <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex flex-wrap items-center justify-between gap-2">
             <span>WhatsApp Message Preview</span>
             <span className="font-mono text-emerald-700 font-bold lowercase">wa.me/91{getCleanPhone()}</span>
           </div>
+          {hasDualPhones && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] bg-white px-2.5 py-2 rounded-lg border border-slate-200">
+              <span className="font-bold text-slate-600">Send to:</span>
+              <button
+                type="button"
+                onClick={() => setSelectedPhone(secondaryPhone)}
+                className={`px-2.5 py-1 rounded-md font-mono font-bold transition-colors cursor-pointer ${
+                  getCleanPhone() === secondaryPhone
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {secondaryPhone} (WhatsApp)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedPhone(primaryPhone)}
+                className={`px-2.5 py-1 rounded-md font-mono font-bold transition-colors cursor-pointer ${
+                  getCleanPhone() === primaryPhone
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {primaryPhone} (Primary Call)
+              </button>
+            </div>
+          )}
           <pre className="text-xs text-slate-800 font-sans whitespace-pre-wrap leading-relaxed bg-white p-2.5 rounded-lg border border-slate-200 max-h-36 overflow-y-auto">
             {getWhatsAppMessageText()}
           </pre>

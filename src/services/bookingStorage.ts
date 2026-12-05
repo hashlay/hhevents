@@ -98,6 +98,37 @@ export function validateIndianPhone(input: string): PhoneValidationResult {
   };
 }
 
+/**
+ * Resolves primary calling phone, optional WhatsApp/secondary phone, and preferred WhatsApp chat target.
+ * - If 2 numbers exist: prefers WhatsApp / Secondary number for WhatsApp chat.
+ * - If only 1 number exists: automatically uses the Primary number for WhatsApp chat.
+ */
+export function getBookingPhones(booking: any): {
+  primary: string;
+  secondary: string;
+  whatsappTarget: string;
+  hasDualPhones: boolean;
+} {
+  const clean10 = (raw?: string) => {
+    const d = (raw || '').replace(/\D/g, '');
+    return d.length >= 10 ? d.slice(-10) : d;
+  };
+  const primary = clean10(booking?.phone || booking?.applicantPhone);
+  const rawAlt = clean10(booking?.whatsappPhone || booking?.secondaryPhone);
+  const secondary = rawAlt && rawAlt !== primary ? rawAlt : '';
+  const whatsappTarget = secondary || primary;
+  return {
+    primary,
+    secondary,
+    whatsappTarget,
+    hasDualPhones: Boolean(primary && secondary),
+  };
+}
+
+export function getPreferredWhatsAppPhone(booking: any): string {
+  return getBookingPhones(booking).whatsappTarget;
+}
+
 export function trackBooking(query: string): BookingRequest | null {
   const clean = (query || '').trim().toLowerCase();
   if (!clean) return null;
@@ -107,7 +138,11 @@ export function trackBooking(query: string): BookingRequest | null {
     all.find((b) => {
       const idMatch = (b.id || '').toLowerCase() === clean;
       const phoneDigits = (b.phone || b.applicantPhone || '').replace(/\D/g, '');
-      const phoneMatch = cleanPhone.length >= 6 && (phoneDigits.includes(cleanPhone) || cleanPhone.includes(phoneDigits));
+      const altDigits = ((b as any).whatsappPhone || (b as any).secondaryPhone || '').replace(/\D/g, '');
+      const phoneMatch =
+        cleanPhone.length >= 6 &&
+        ((!!phoneDigits && (phoneDigits.includes(cleanPhone) || cleanPhone.includes(phoneDigits))) ||
+          (!!altDigits && (altDigits.includes(cleanPhone) || cleanPhone.includes(altDigits))));
       const emailMatch = (b.email || b.applicantEmail || '').toLowerCase() === clean;
       return idMatch || phoneMatch || emailMatch;
     }) || null

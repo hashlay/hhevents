@@ -990,6 +990,8 @@ apiRouter.post("/bookings", async (req, res) => {
     const {
       customerName,
       phone,
+      secondaryPhone,
+      whatsappPhone,
       email,
       packageId,
       hallSelection: rawHallSelection,
@@ -1072,10 +1074,13 @@ apiRouter.post("/bookings", async (req, res) => {
     const initialPaymentStatus = isAdmin && req.body.paymentStatus ? req.body.paymentStatus : initialBalance === 0 && netRent > 0 ? "fully_paid" : initialPaid > 0 ? "advance_paid" : requestedStatus === "CONFIRMED" ? "advance_paid" : "unpaid";
     const rawReason = req.body.customDiscountReason || req.body.discountReason;
     const discountReasonText = rawReason ? rawReason.trim() : discountAmount > 0 ? "Special Discount" : void 0;
+    const cleanSecondaryRaw = (whatsappPhone || secondaryPhone || "").trim();
     const newBooking = {
       id: bookingId,
       customerName: customerName.trim(),
       phone: phone.trim(),
+      secondaryPhone: cleanSecondaryRaw || void 0,
+      whatsappPhone: cleanSecondaryRaw || void 0,
       email: (email || "").trim(),
       packageId: packageId || (hallSelection === "both" ? "full-ac-hall" : "single-ac-hall"),
       packageName: pkgName,
@@ -1165,7 +1170,10 @@ apiRouter.get("/bookings/track", async (req, res) => {
     const bId = (b.id || "").toUpperCase();
     if (!cleanPhone) return bId === cleanId;
     const bPhone = (b.phone || "").replace(/\D/g, "");
-    return bId === cleanId && (bPhone.endsWith(cleanPhone) || cleanPhone.endsWith(bPhone));
+    const bAlt = (b.whatsappPhone || b.secondaryPhone || "").replace(/\D/g, "");
+    const matchesPrimary = !!bPhone && (bPhone.endsWith(cleanPhone) || cleanPhone.endsWith(bPhone));
+    const matchesAlt = !!bAlt && (bAlt.endsWith(cleanPhone) || cleanPhone.endsWith(bAlt));
+    return bId === cleanId && (matchesPrimary || matchesAlt);
   });
   if (!found) {
     return res.status(404).json({ error: "No booking found matching this reference." });
@@ -1173,6 +1181,9 @@ apiRouter.get("/bookings/track", async (req, res) => {
   res.json({
     id: found.id,
     customerName: found.customerName,
+    phone: found.phone,
+    secondaryPhone: found.secondaryPhone || found.whatsappPhone,
+    whatsappPhone: found.whatsappPhone || found.secondaryPhone,
     packageName: found.packageName,
     hallSelection: found.hallSelection,
     acOption: found.acOption,
@@ -1200,6 +1211,8 @@ apiRouter.get("/orders/:id", async (req, res) => {
       id: found.id,
       customerName: found.customerName,
       phone: found.phone,
+      secondaryPhone: found.secondaryPhone || found.whatsappPhone,
+      whatsappPhone: found.whatsappPhone || found.secondaryPhone,
       email: found.email,
       packageId: found.packageId,
       packageName: found.packageName,
@@ -1284,7 +1297,10 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req, res) =
     discountAmount,
     discountReason,
     extraCharge,
-    extraChargeReason
+    extraChargeReason,
+    phone,
+    secondaryPhone,
+    whatsappPhone
   } = req.body;
   const db = await getDb();
   const booking = db.bookings.find((b) => (b.id || "").trim().toLowerCase() === cleanId);
@@ -1342,6 +1358,14 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req, res) =
   if (targetPackageId) {
     booking.packageId = targetPackageId;
     booking.packageName = targetPackageName;
+  }
+  if (phone && typeof phone === "string" && phone.trim()) {
+    booking.phone = phone.trim();
+  }
+  if (secondaryPhone !== void 0 || whatsappPhone !== void 0) {
+    const cleanAlt = ((whatsappPhone ?? secondaryPhone) || "").trim();
+    booking.secondaryPhone = cleanAlt || void 0;
+    booking.whatsappPhone = cleanAlt || void 0;
   }
   const newPkgPrice = packagePrice !== void 0 && Number(packagePrice) >= 0 ? Number(packagePrice) : matchedPkg ? matchedPkg.rent : booking.packagePrice || booking.originalAmount;
   const baseTariff = newPkgPrice !== void 0 && newPkgPrice !== null && Number(newPkgPrice) >= 0 ? Number(newPkgPrice) : booking.packagePrice || booking.originalAmount || 0;

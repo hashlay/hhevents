@@ -1,6 +1,7 @@
 import { BookingRequest } from '../types';
 import { numberToWordsIndian } from '../components/ui/EventOrderReceipt';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from './defaultSignature';
+import { getBookingPhones } from './bookingStorage';
 
 /**
  * Loads an image from a data URI or URL into an HTMLImageElement with promise support.
@@ -164,8 +165,9 @@ export async function renderReceiptToCanvas(
   ctx.fillText(isBill ? 'BILL' : 'EVENT ORDER', width / 2, subY);
 
   // 3. TOP BOX (Order From / Bill To & Order Details / Invoice Details)
+  const { primary: primaryPhone, secondary: secondaryPhone, hasDualPhones } = getBookingPhones(booking);
   const boxY = subY + 16;
-  const boxH = 120;
+  const boxH = hasDualPhones ? 128 : 120;
 
   // Box border
   ctx.strokeStyle = '#0082a6';
@@ -202,7 +204,16 @@ export async function renderReceiptToCanvas(
   ctx.fillStyle = '#1e293b';
   ctx.fillText('Contact No. : ', marginX + 12, leftCursorY);
   ctx.font = 'bold 12px monospace';
-  ctx.fillText(booking.phone, marginX + 85, leftCursorY);
+  ctx.fillText(primaryPhone || booking.phone, marginX + 85, leftCursorY);
+
+  if (hasDualPhones) {
+    leftCursorY += 18;
+    ctx.font = '11.5px Arial, Helvetica, sans-serif';
+    ctx.fillStyle = '#1e293b';
+    ctx.fillText('WhatsApp / Alt. : ', marginX + 12, leftCursorY);
+    ctx.font = 'bold 11.5px monospace';
+    ctx.fillText(secondaryPhone, marginX + 105, leftCursorY);
+  }
 
   // Box content: Right
   ctx.textAlign = 'right';

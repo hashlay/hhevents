@@ -54,6 +54,7 @@ import {
   updateBooking,
   generateBookingId,
   validateIndianPhone,
+  getBookingPhones,
 } from '../../services/bookingStorage';
 import { BookingRequest, BookingStatus } from '../../types';
 import {
@@ -257,8 +258,10 @@ Ph:9448151878`;
     setCreateModalStep('form');
     setPendingReservation(null);
     setCreatePhoneError(null);
+    setCreateSecondaryPhoneError(null);
   };
   const [createPhoneError, setCreatePhoneError] = useState<string | null>(null);
+  const [createSecondaryPhoneError, setCreateSecondaryPhoneError] = useState<string | null>(null);
   const [createForm, setCreateForm] = useState({
     date: new Date().toISOString().slice(0, 10),
     hall: 'both' as 'both' | 'hall_1' | 'hall_2',
@@ -270,6 +273,7 @@ Ph:9448151878`;
     additionalNote: '',
     customerName: '',
     phone: '',
+    secondaryPhone: '',
     estimatedRent: 65000,
     discountType: 'fixed' as 'fixed' | 'percentage',
     discountValue: 0,
@@ -288,6 +292,8 @@ Ph:9448151878`;
     slot: 'day' as 'day' | 'evening',
     packageId: '',
     hall: 'both' as 'both' | 'hall_1' | 'hall_2',
+    phone: '',
+    secondaryPhone: '',
     reason: '',
     discountAmount: 0,
     discountReason: '',
@@ -324,11 +330,15 @@ Ph:9448151878`;
     const existingExtra = Number(bObj.extraCharge) || 0;
     const existingExtraReason = (bObj.extraChargeReason || '').trim();
 
+    const { primary: currentPhone, secondary: currentSecondaryPhone } = getBookingPhones(booking);
+
     setEditScheduleForm({
       date: currentDate,
       slot: currentSlot,
       packageId: currentPkgId,
       hall: currentHall,
+      phone: currentPhone,
+      secondaryPhone: currentSecondaryPhone,
       reason: '',
       discountAmount: existingDisc,
       discountReason: existingDiscReason || (existingDisc > 0 ? 'Special Discount' : ''),
@@ -343,6 +353,22 @@ Ph:9448151878`;
     if (!editScheduleForm.date) {
       showToast('Please select a valid event date.', 'error');
       return;
+    }
+
+    const primaryPhoneCheck = validateIndianPhone(editScheduleForm.phone);
+    if (!primaryPhoneCheck.isValid) {
+      showToast(primaryPhoneCheck.errorMessage || 'Please enter a valid 10-digit primary Indian phone number.', 'error');
+      return;
+    }
+
+    let cleanSecondaryPhone = '';
+    if (editScheduleForm.secondaryPhone.trim()) {
+      const secondaryCheck = validateIndianPhone(editScheduleForm.secondaryPhone);
+      if (!secondaryCheck.isValid) {
+        showToast(secondaryCheck.errorMessage || 'Secondary / WhatsApp number must be a valid 10-digit Indian number (or leave blank).', 'error');
+        return;
+      }
+      cleanSecondaryPhone = secondaryCheck.clean10 === primaryPhoneCheck.clean10 ? '' : secondaryCheck.clean10;
     }
 
     const selectedPkg = packageOptions.find((p) => p.id === editScheduleForm.packageId);
@@ -374,6 +400,9 @@ Ph:9448151878`;
           hall: targetHall,
           acOption: targetAc,
           packagePrice: targetRent,
+          phone: primaryPhoneCheck.clean10,
+          secondaryPhone: cleanSecondaryPhone,
+          whatsappPhone: cleanSecondaryPhone,
           reason: editScheduleForm.reason || 'Manager schedule & pricing update',
           discountAmount: Math.max(0, Number(editScheduleForm.discountAmount) || 0),
           discountReason: editScheduleForm.discountReason.trim() || undefined,
@@ -418,6 +447,9 @@ Ph:9448151878`;
             couponCode: data.booking.couponCode,
             extraCharge: data.booking.extraCharge,
             extraChargeReason: data.booking.extraChargeReason,
+            phone: data.booking.phone,
+            secondaryPhone: data.booking.secondaryPhone || '',
+            whatsappPhone: data.booking.whatsappPhone || '',
           };
         });
         updateBooking(selectedBooking.id, data.booking);
@@ -483,6 +515,18 @@ Ph:9448151878`;
     }
     setCreatePhoneError(null);
 
+    let cleanSecondaryPhone = '';
+    if (createForm.secondaryPhone.trim()) {
+      const secValidation = validateIndianPhone(createForm.secondaryPhone);
+      if (!secValidation.isValid) {
+        setCreateSecondaryPhoneError(secValidation.errorMessage || 'Optional WhatsApp/secondary phone must be a valid 10-digit Indian number (or leave blank)');
+        showToast(secValidation.errorMessage || 'Invalid secondary WhatsApp number', 'error', 'Invalid WhatsApp Number');
+        return;
+      }
+      cleanSecondaryPhone = secValidation.clean10 === phoneValidation.clean10 ? '' : secValidation.clean10;
+    }
+    setCreateSecondaryPhoneError(null);
+
     if (!createForm.date) {
       showToast('Please select an Event Function Date', 'error', 'Missing Information');
       return;
@@ -521,6 +565,8 @@ Ph:9448151878`;
       id: bookingId,
       customerName: createForm.customerName.trim(),
       phone: phoneValidation.clean10,
+      secondaryPhone: cleanSecondaryPhone || undefined,
+      whatsappPhone: cleanSecondaryPhone || undefined,
       email: 'desk@hhevents.in',
       hall: createForm.hall,
       hallSelection: createForm.hall,
@@ -593,6 +639,7 @@ Ph:9448151878`;
         additionalNote: '',
         customerName: '',
         phone: '',
+        secondaryPhone: '',
         estimatedRent: packageOptions[0]?.rent || 65000,
         discountType: 'fixed',
         discountValue: 0,
@@ -938,6 +985,7 @@ Ph:9448151878`;
         const matchesSearch =
           (b.customerName || b.applicantName || '').toLowerCase().includes(searchLower) ||
           (b.phone || b.applicantPhone || '').includes(searchQuery) ||
+          ((b as any).secondaryPhone || (b as any).whatsappPhone || '').includes(searchQuery) ||
           b.id.toLowerCase().includes(searchLower) ||
           (b.packageName || '').toLowerCase().includes(searchLower) ||
           (b.date || (b as any).eventDate || '').includes(searchLower);
@@ -1163,7 +1211,19 @@ Ph:9448151878`;
 
                     <div>
                       <h4 className="text-sm font-bold text-slate-900">{b.customerName || b.applicantName}</h4>
-                      <div className="text-xs text-slate-500 font-mono mt-0.5">{b.phone || b.applicantPhone}</div>
+                      {(() => {
+                        const { primary, secondary, hasDualPhones } = getBookingPhones(b);
+                        return (
+                          <div className="mt-0.5 space-y-0.5">
+                            <div className="text-xs text-slate-500 font-mono">{primary}</div>
+                            {hasDualPhones && (
+                              <div className="text-[11px] text-emerald-700 font-mono font-semibold">
+                                WA: {secondary}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-xs pt-1 border-t border-slate-100">
@@ -1221,21 +1281,21 @@ Ph:9448151878`;
                     </div>
 
                     <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-100 flex-wrap">
-                      {b.phone && (
+                      {getBookingPhones(b).whatsappTarget && (
                         <button
                           type="button"
                           onClick={() => handleDirectWhatsAppShare(b)}
                           disabled={sharingBookingId === b.id}
                           className="p-1.5 sm:p-2 rounded-lg bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
-                          title="Direct Share Event Order via WhatsApp"
+                          title={`Direct Share Event Order via WhatsApp (${getBookingPhones(b).whatsappTarget})`}
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                           <span>{sharingBookingId === b.id ? 'Sending...' : 'WhatsApp'}</span>
                         </button>
                       )}
-                      {b.phone && (
+                      {getBookingPhones(b).primary && (
                         <a
-                          href={`tel:${b.phone}`}
+                          href={`tel:${getBookingPhones(b).primary}`}
                           className="p-1.5 sm:p-2 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 text-xs font-semibold flex items-center gap-1"
                         >
                           <Phone className="w-3.5 h-3.5 text-slate-500" />
@@ -1338,9 +1398,21 @@ Ph:9448151878`;
                             <strong className="block text-slate-900 font-medium">
                               {b.customerName || b.applicantName}
                             </strong>
-                            <span className="text-[11px] text-slate-500 font-mono block">
-                              {b.phone || b.applicantPhone}
-                            </span>
+                            {(() => {
+                              const { primary, secondary, hasDualPhones } = getBookingPhones(b);
+                              return (
+                                <>
+                                  <span className="text-[11px] text-slate-500 font-mono block">
+                                    {primary}
+                                  </span>
+                                  {hasDualPhones && (
+                                    <span className="text-[10.5px] text-emerald-700 font-mono font-semibold block">
+                                      WA: {secondary}
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </td>
 
                           <td className="p-2.5 align-middle text-slate-700">
@@ -1418,13 +1490,13 @@ Ph:9448151878`;
                           <td className="p-2.5 text-right align-middle whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1.5">
                               {/* 1. Direct WhatsApp Contact & Event Order Share */}
-                              {b.phone && (
+                              {getBookingPhones(b).whatsappTarget && (
                                 <button
                                   type="button"
                                   onClick={() => handleDirectWhatsAppShare(b)}
                                   disabled={sharingBookingId === b.id}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 transition-colors shrink-0 cursor-pointer shadow-2xs"
-                                  title="Direct Share Event Order via WhatsApp"
+                                  title={`Direct Share Event Order via WhatsApp (${getBookingPhones(b).whatsappTarget})`}
                                 >
                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                                   <span>{sharingBookingId === b.id ? 'Sending...' : 'WhatsApp'}</span>
@@ -1432,11 +1504,11 @@ Ph:9448151878`;
                               )}
 
                               {/* 2. Direct Phone Call */}
-                              {b.phone && (
+                              {getBookingPhones(b).primary && (
                                 <a
-                                  href={`tel:${b.phone}`}
+                                  href={`tel:${getBookingPhones(b).primary}`}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition-colors shrink-0 cursor-pointer"
-                                  title="Call Customer"
+                                  title={`Call Primary Number (${getBookingPhones(b).primary})`}
                                 >
                                   <Phone className="w-3.5 h-3.5 text-slate-500" />
                                   <span>Call</span>
@@ -1514,7 +1586,22 @@ Ph:9448151878`;
                     Host Information
                   </h4>
                   <p className="font-bold text-slate-900">{selectedBooking.customerName || selectedBooking.applicantName}</p>
-                  <p className="font-mono text-slate-600">Mobile: {selectedBooking.phone || selectedBooking.applicantPhone}</p>
+                  {(() => {
+                    const { primary, secondary, hasDualPhones } = getBookingPhones(selectedBooking);
+                    return (
+                      <>
+                        <p className="font-mono text-slate-600">Primary Mobile: {primary}</p>
+                        {hasDualPhones && (
+                          <p className="font-mono text-emerald-700 font-semibold">
+                            WhatsApp / Alt.: {secondary}{' '}
+                            <span className="text-[10px] font-sans bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">
+                              WhatsApp Chat Target
+                            </span>
+                          </p>
+                        )}
+                      </>
+                    );
+                  })()}
                   {selectedBooking.email && <p className="text-slate-600">Email: {selectedBooking.email}</p>}
                 </div>
 
@@ -1561,6 +1648,38 @@ Ph:9448151878`;
                   <p className="text-[11px] text-slate-600">
                     Updating the date or session will immediately release the old date on the public and admin calendar and block the new date.
                   </p>
+
+                  {/* Contact Numbers Editor (Primary + Optional WhatsApp) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-white/90 border border-slate-200">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Primary Phone (Call) *
+                      </label>
+                      <input
+                        type="tel"
+                        placeholder="10-digit Indian mobile"
+                        value={editScheduleForm.phone}
+                        onChange={(e) =>
+                          setEditScheduleForm({ ...editScheduleForm, phone: e.target.value })
+                        }
+                        className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        WhatsApp / Secondary Number <span className="text-slate-400 font-normal">(Optional)</span>
+                      </label>
+                      <input
+                        type="tel"
+                        placeholder="Leave blank if same as primary"
+                        value={editScheduleForm.secondaryPhone}
+                        onChange={(e) =>
+                          setEditScheduleForm({ ...editScheduleForm, secondaryPhone: e.target.value })
+                        }
+                        className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-600 font-mono bg-white"
+                      />
+                    </div>
+                  </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {/* 1. Date Picker */}
@@ -3277,6 +3396,48 @@ Ph:9448151878`;
                 ) : (
                   <p className="text-[10px] text-slate-400 mt-1">
                     Accepts 10-digit Indian mobile number or +91 followed by 10 digits
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  WhatsApp / Secondary Number <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="tel"
+                    placeholder="Optional separate WhatsApp / Alt. mobile (e.g. 9876543210)"
+                    value={createForm.secondaryPhone}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCreateForm({ ...createForm, secondaryPhone: val });
+                      if (createSecondaryPhoneError) {
+                        if (!val.trim() || validateIndianPhone(val).isValid) {
+                          setCreateSecondaryPhoneError(null);
+                        }
+                      }
+                    }}
+                    className={`w-full px-3 py-2 text-xs rounded-xl border font-mono transition-colors focus:outline-none focus:ring-2 ${
+                      createSecondaryPhoneError
+                        ? 'border-rose-500 bg-rose-50/50 text-rose-950 focus:ring-rose-500 focus:border-rose-500'
+                        : 'border-slate-300 focus:ring-emerald-600'
+                    }`}
+                  />
+                  {createForm.secondaryPhone && validateIndianPhone(createForm.secondaryPhone).isValid && (
+                    <span className="absolute right-2.5 top-2 text-[11px] font-bold text-emerald-600 pointer-events-none">
+                      ✓ Valid WhatsApp
+                    </span>
+                  )}
+                </div>
+                {createSecondaryPhoneError ? (
+                  <p className="text-[11px] font-semibold text-rose-600 mt-1 flex items-center gap-1 animate-in fade-in">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{createSecondaryPhoneError}</span>
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Leave blank if primary number is on WhatsApp. If added, WhatsApp messages open this number first.
                   </p>
                 )}
               </div>

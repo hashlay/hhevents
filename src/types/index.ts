@@ -23,6 +23,8 @@ export interface BookingRequest {
   id: string; // e.g. HH-2026-101
   customerName: string;
   phone: string;
+  secondaryPhone?: string;
+  whatsappPhone?: string;
   email: string;
   hall: HallId;
   acOption: ACOption;

@@ -242,6 +242,8 @@ export interface BookingRecord {
   id: string; // e.g. HH-2026-104921
   customerName: string;
   phone: string;
+  secondaryPhone?: string;
+  whatsappPhone?: string;
   email: string;
   packageId: string;
   packageName: string;

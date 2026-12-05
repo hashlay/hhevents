@@ -58,6 +58,8 @@ export async function syncBookingsFromServer(): Promise<BookingRequest[]> {
           acOption: b.acOption || 'ac',
           applicantName: b.customerName,
           applicantPhone: b.phone,
+          secondaryPhone: b.secondaryPhone || b.whatsappPhone || '',
+          whatsappPhone: b.whatsappPhone || b.secondaryPhone || '',
           applicantEmail: b.email,
           eventDate: b.date,
           timeSlot: b.slot,
@@ -110,6 +112,8 @@ export async function saveBookingAsync(booking: BookingRequest): Promise<Booking
       body: JSON.stringify({
         customerName: booking.customerName || booking.applicantName,
         phone: booking.phone || booking.applicantPhone,
+        secondaryPhone: booking.secondaryPhone || booking.whatsappPhone || undefined,
+        whatsappPhone: booking.whatsappPhone || booking.secondaryPhone || undefined,
         email: booking.email || booking.applicantEmail,
         hallSelection: booking.hall || 'hall_1',
         packageId: booking.packageId,
