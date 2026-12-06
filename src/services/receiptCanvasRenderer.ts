@@ -437,8 +437,9 @@ export async function renderReceiptToCanvas(
   }
 
   // 5. LOWER GRID (Words, Description, Terms on Left; Amounts & Signatory on Right)
+  const footerH = 38;
   const gridY = tableY + tableH;
-  const gridH = height - gridY - 24; // remaining height ~430px
+  const gridH = height - gridY - 24 - footerH;
   const splitX = marginX + 455; // Left col: 455, Right col: 297
 
   // Outer border & divider
@@ -586,7 +587,7 @@ export async function renderReceiptToCanvas(
   drawAmountRow('Balance', `₹ ${balanceDue.toFixed(2)}`, true);
 
   // Signatory Block (Bottom of Right Column)
-  const sigBoxY = gridY + gridH - 120;
+  const sigBoxY = gridY + gridH - 96;
   ctx.textAlign = 'right';
   ctx.fillStyle = '#334155';
   ctx.font = '11px Arial, Helvetica, sans-serif';
@@ -624,6 +625,47 @@ export async function renderReceiptToCanvas(
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
   ctx.fillText('Authorized Signatory', marginX + contentW - 16, sigBoxY + 75);
+
+  // 6. HIGHLIGHTED WEBSITE FOOTER BAR (Shown on both Event Order & Bill JPGs)
+  const footerY = gridY + gridH;
+  ctx.fillStyle = '#eef8fb';
+  ctx.fillRect(marginX, footerY, contentW, footerH);
+
+  ctx.strokeStyle = '#0082a6';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(marginX, footerY, contentW, footerH);
+
+  // Accent indicator dot + promo prompt
+  ctx.fillStyle = '#0082a6';
+  ctx.beginPath();
+  ctx.arc(marginX + 16, footerY + footerH / 2, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#005f7a';
+  ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(
+    'FOR BOOKING & UPDATES VISIT OUR WEBSITE',
+    marginX + 26,
+    footerY + 23
+  );
+
+  // Highlighted Website Pill Badge
+  const badgeW = 248;
+  const badgeH = 24;
+  const badgeX = marginX + contentW - badgeW - 12;
+  const badgeY = footerY + (footerH - badgeH) / 2;
+  ctx.fillStyle = '#0082a6';
+  ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 12px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(
+    'www.hheventsandconventions.in',
+    badgeX + badgeW / 2,
+    badgeY + 16
+  );
 }
 
 /**
