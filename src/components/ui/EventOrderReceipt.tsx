@@ -658,22 +658,21 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
         </div>
       </div>
 
-      {/* Highlighted Website Footer Strip (Shown on both Event Order & Bill) */}
-      <div className="border border-[#0082a6] border-t-0 bg-[#eef8fb] px-4 py-2 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-center sm:text-left">
-        <div className="flex items-center gap-2">
-          <span className="inline-block w-2 h-2 rounded-full bg-[#0082a6] shrink-0" />
-          <span className="text-[11px] font-bold tracking-wide text-[#005f7a] uppercase">
-            For Booking &amp; Updates Visit Our Website
-          </span>
+      {/* Centered 2-Line Website Footer (Shown on both Event Order & Bill, clean no-bg look) */}
+      <div className="border border-[#0082a6] border-t-0 bg-white px-4 py-2.5 text-center space-y-0.5">
+        <div className="text-xs font-bold tracking-wide text-slate-700 uppercase">
+          For Booking &amp; Updates Visit Our Website
         </div>
-        <a
-          href="https://www.hheventsandconventions.in"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center px-3 py-1 rounded bg-[#0082a6] text-white font-mono text-[11.5px] font-bold tracking-wide shadow-2xs"
-        >
-          www.hheventsandconventions.in
-        </a>
+        <div>
+          <a
+            href="https://www.hheventsandconventions.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm sm:text-[15px] font-bold text-[#0082a6] underline decoration-[#0082a6] decoration-2 underline-offset-4 tracking-wide"
+          >
+            www.hheventsandconventions.in
+          </a>
+        </div>
       </div>
     </div>
   );
