@@ -36,6 +36,7 @@ export interface BookingRequest {
   acOption: ACOption;
   date: string; // YYYY-MM-DD
   slot: SlotType; // 'day' (10:00 AM – 3:00 PM) or 'evening' (6:00 PM – 10:00 PM)
+  customTimings?: string;
   expectedAttendees?: number;
   estimatedAttendees?: number;
   additionalInfo?: string;

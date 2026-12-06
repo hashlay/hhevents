@@ -40,6 +40,8 @@ import {
   validateIndianPhone,
   getBookingPhones,
   summarizeExtraCharges,
+  getBookingTimingDisplay,
+  getDefaultTimingForSlot,
 } from '../../services/bookingStorage';
 import { syncBookingsFromServer, saveBookingAsync } from '../../services/storageService';
 import {
@@ -69,6 +71,7 @@ import {
   ExtraChargeDraftRow,
   createEmptyExtraChargeRow,
 } from '../../components/ui/ExtraChargesEditor';
+import { CustomTimingField } from '../../components/ui/CustomTimingField';
 import {
   shareEventOrderDirectly,
   downloadReceiptAsJpg,
@@ -126,6 +129,8 @@ export const AdminCalendarPage: React.FC<AdminCalendarPageProps> = ({ navigate }
     secondaryPhone: string;
     hall: HallTarget;
     slot: SlotTarget;
+    useCustomTimings: boolean;
+    customTimings: string;
     packageId: string;
     packageName: string;
     occasionCategory: string;
@@ -146,6 +151,8 @@ export const AdminCalendarPage: React.FC<AdminCalendarPageProps> = ({ navigate }
     secondaryPhone: '',
     hall: 'both',
     slot: 'day',
+    useCustomTimings: false,
+    customTimings: '',
     packageId: 'full-ac-hall',
     packageName: 'Full AC Hall (Combined Campus)',
     occasionCategory: 'Wedding / Nikah (Main Ceremony)',
@@ -580,6 +587,10 @@ Ph:9448151878`;
       hallSelection: quickBookForm.hall as any,
       slot: quickBookForm.slot,
       timeSlot: quickBookForm.slot,
+      customTimings:
+        quickBookForm.useCustomTimings && quickBookForm.customTimings.trim()
+          ? quickBookForm.customTimings.trim()
+          : undefined,
       packageId: quickBookForm.packageId,
       packageName: quickBookForm.packageName,
       date: selectedDate,
@@ -633,6 +644,8 @@ Ph:9448151878`;
       secondaryPhone: '',
       hall: selectedHall,
       slot: 'day',
+      useCustomTimings: false,
+      customTimings: '',
       packageId: packageOptions[0]?.id || 'full-ac-hall',
       packageName: packageOptions[0]?.name || 'Full AC Hall (Combined Campus)',
       occasionCategory: 'Wedding / Nikah (Main Ceremony)',
@@ -743,6 +756,8 @@ Ph:9448151878`;
     setQuickBookForm((prev) => ({
       ...prev,
       slot,
+      useCustomTimings: false,
+      customTimings: '',
       hall: matchedPkg ? matchedPkg.hall : selectedHall,
       packageId: matchedPkg ? matchedPkg.id : prev.packageId,
       packageName: matchedPkg ? matchedPkg.name : prev.packageName,
@@ -919,6 +934,11 @@ Ph:9448151878`;
                         <p className="text-[11px] text-slate-600 mt-0.5">
                           {dayBooking.additionalInfo || dayBooking.eventTitle || 'Day Session Event'}
                         </p>
+                        {getBookingTimingDisplay(dayBooking).isCustom && (
+                          <span className="inline-block mt-1 text-[10px] font-mono font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                            Timings: {getBookingTimingDisplay(dayBooking).timing}
+                          </span>
+                        )}
                       </div>
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -1104,6 +1124,11 @@ Ph:9448151878`;
                         <p className="text-[11px] text-slate-600 mt-0.5">
                           {eveningBooking.additionalInfo || eveningBooking.eventTitle || 'Evening Session Event'}
                         </p>
+                        {getBookingTimingDisplay(eveningBooking).isCustom && (
+                          <span className="inline-block mt-1 text-[10px] font-mono font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                            Timings: {getBookingTimingDisplay(eveningBooking).timing}
+                          </span>
+                        )}
                       </div>
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -1436,18 +1461,45 @@ Ph:9448151878`;
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Session Slot *
-                </label>
-                <select
-                  value={quickBookForm.slot}
-                  onChange={(e) => setQuickBookForm({ ...quickBookForm, slot: e.target.value as SlotTarget })}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] bg-white font-medium"
-                >
-                  <option value="day">Day Session (10 AM – 3 PM)</option>
-                  <option value="evening">Evening Session (6 PM – 10 PM)</option>
-                </select>
+              <div className="space-y-2">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Session Slot *
+                  </label>
+                  <select
+                    value={quickBookForm.slot}
+                    onChange={(e) => {
+                      const nextSlot = e.target.value as SlotTarget;
+                      setQuickBookForm({
+                        ...quickBookForm,
+                        slot: nextSlot,
+                        customTimings: quickBookForm.useCustomTimings
+                          ? getDefaultTimingForSlot(nextSlot)
+                          : '',
+                      });
+                    }}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] bg-white font-medium"
+                  >
+                    <option value="day">Day Session (10 AM – 3 PM)</option>
+                    <option value="evening">Evening Session (6 PM – 10 PM)</option>
+                  </select>
+                </div>
+
+                <CustomTimingField
+                  slot={quickBookForm.slot}
+                  enabled={quickBookForm.useCustomTimings}
+                  value={quickBookForm.customTimings}
+                  onToggle={(enabled) =>
+                    setQuickBookForm({
+                      ...quickBookForm,
+                      useCustomTimings: enabled,
+                      customTimings: enabled
+                        ? quickBookForm.customTimings || getDefaultTimingForSlot(quickBookForm.slot)
+                        : '',
+                    })
+                  }
+                  onChange={(val) => setQuickBookForm({ ...quickBookForm, customTimings: val })}
+                />
               </div>
 
               <div>

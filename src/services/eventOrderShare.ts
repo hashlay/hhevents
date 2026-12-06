@@ -5,6 +5,7 @@ import { DEFAULT_AUTHORIZED_SIGNATURE } from './defaultSignature';
 import {
   getBookingPhones,
   getBookingExtraCharges,
+  getBookingTimingDisplay,
   SETTINGS_LOCAL_CACHE_KEY,
   DEFAULT_EVENT_ORDER_TERMS,
   DEFAULT_BILL_TERMS,
@@ -187,8 +188,8 @@ export function buildEventOrderCaption(
     }
   }
 
-  const rawSlot = (booking.slot || bObj.timeSlot || 'day').toLowerCase();
-  const sessionLabel = rawSlot === 'evening' ? 'Evening Session (6PM–10PM)' : 'Day Session (10AM–3PM)';
+  const timingDisplay = getBookingTimingDisplay(booking);
+  const sessionLabel = `${timingDisplay.slot === 'evening' ? 'Evening Session' : 'Day Session'} (${timingDisplay.timing})`;
 
   // Discount & Extra Charge lines
   let discountLine = '';

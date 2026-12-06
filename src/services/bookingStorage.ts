@@ -130,6 +130,38 @@ export function getPreferredWhatsAppPhone(booking: any): string {
   return getBookingPhones(booking).whatsappTarget;
 }
 
+export const DEFAULT_DAY_SESSION_TIMING = '10:00 AM – 3:00 PM';
+export const DEFAULT_EVENING_SESSION_TIMING = '6:00 PM – 10:00 PM';
+
+export function getDefaultTimingForSlot(slot?: string): string {
+  const s = (slot || 'day').toLowerCase();
+  return s === 'evening' ? DEFAULT_EVENING_SESSION_TIMING : DEFAULT_DAY_SESSION_TIMING;
+}
+
+/**
+ * Resolves exact per-booking display timing (falls back cleanly to standard Day 10AM-3PM / Evening 6PM-10PM
+ * whenever no per-booking custom timing is saved on that booking ID).
+ */
+export function getBookingTimingDisplay(booking: any): {
+  slot: 'day' | 'evening';
+  sessionTitle: string;
+  timing: string;
+  isCustom: boolean;
+} {
+  const rawSlot = (booking?.slot || booking?.timeSlot || 'day').toLowerCase();
+  const slot: 'day' | 'evening' = rawSlot === 'evening' ? 'evening' : 'day';
+  const sessionTitle = slot === 'evening' ? 'EVENING SESSION' : 'DAY SESSION';
+  const defaultTiming = getDefaultTimingForSlot(slot);
+  const rawCustom = String(booking?.customTimings || '').trim();
+  const isCustom = Boolean(rawCustom && rawCustom !== defaultTiming);
+  return {
+    slot,
+    sessionTitle,
+    timing: rawCustom || defaultTiming,
+    isCustom,
+  };
+}
+
 /**
  * Normalizes a booking's extra charges into a list of line items, maintaining
  * full backwards compatibility with legacy single `extraCharge` + `extraChargeReason`.

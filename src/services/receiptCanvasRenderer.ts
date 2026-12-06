@@ -1,7 +1,12 @@
 import { BookingRequest } from '../types';
 import { numberToWordsIndian } from '../components/ui/EventOrderReceipt';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from './defaultSignature';
-import { getBookingPhones, getBookingExtraCharges, getCachedReceiptTerms } from './bookingStorage';
+import {
+  getBookingPhones,
+  getBookingExtraCharges,
+  getCachedReceiptTerms,
+  getBookingTimingDisplay,
+} from './bookingStorage';
 
 /**
  * Loads an image from a data URI or URL into an HTMLImageElement with promise support.
@@ -131,6 +136,7 @@ export async function renderReceiptToCanvas(
 
   const sessionSlot = (booking.slot || bObj.timeSlot || 'day').toLowerCase();
   const sessionName = sessionSlot === 'evening' ? 'Night' : 'Day';
+  const timingDisplay = getBookingTimingDisplay(booking);
 
   // Extra charge fallback label
   const extraChargeLabel = extraChargeItems[0]?.label || booking.extraChargeReason?.trim() || 'Extra Charge';
@@ -170,7 +176,7 @@ export async function renderReceiptToCanvas(
   // 3. TOP BOX (Order From / Bill To & Order Details / Invoice Details)
   const { primary: primaryPhone, secondary: secondaryPhone, hasDualPhones } = getBookingPhones(booking);
   const boxY = subY + 16;
-  const boxH = hasDualPhones ? 128 : 120;
+  const boxH = hasDualPhones ? 132 : 124;
 
   // Box border
   ctx.strokeStyle = '#0082a6';
@@ -223,61 +229,79 @@ export async function renderReceiptToCanvas(
   const rightX = marginX + contentW - 12;
 
   if (isBill) {
-    ctx.font = '11.5px Arial, Helvetica, sans-serif';
+    ctx.font = '11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Invoice No. : `, rightX - 65, boxY + 48);
-    ctx.font = 'bold 12px monospace';
+    ctx.fillText(`Invoice No. : `, rightX - 65, boxY + 45);
+    ctx.font = 'bold 11.5px monospace';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(orderNo, rightX, boxY + 48);
+    ctx.fillText(orderNo, rightX, boxY + 45);
 
-    ctx.font = '11.5px Arial, Helvetica, sans-serif';
+    ctx.font = '11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Date : `, rightX - 75, boxY + 68);
-    ctx.font = '11.5px monospace';
+    ctx.fillText(`Date : `, rightX - 75, boxY + 62);
+    ctx.font = '11px monospace';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(todaySlashFormatted, rightX, boxY + 68);
+    ctx.fillText(todaySlashFormatted, rightX, boxY + 62);
 
-    ctx.font = '11.5px Arial, Helvetica, sans-serif';
+    ctx.font = '11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Event day: `, rightX - 70, boxY + 88);
-    ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
+    ctx.fillText(`Event day: `, rightX - 70, boxY + 79);
+    ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(dayOfWeek, rightX, boxY + 88);
+    ctx.fillText(dayOfWeek, rightX, boxY + 79);
 
-    ctx.font = '11.5px Arial, Helvetica, sans-serif';
+    ctx.font = '11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Event Date: `, rightX - 75, boxY + 108);
-    ctx.font = '11.5px monospace';
+    ctx.fillText(`Event Date: `, rightX - 75, boxY + 96);
+    ctx.font = '11px monospace';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(evDateSlashFormatted, rightX, boxY + 108);
+    ctx.fillText(evDateSlashFormatted, rightX, boxY + 96);
+
+    ctx.font = 'bold 11px monospace';
+    const timingW = ctx.measureText(timingDisplay.timing).width;
+    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.fillStyle = '#334155';
+    ctx.fillText(`Timings : `, rightX - timingW - 4, boxY + 113);
+    ctx.font = 'bold 11px monospace';
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(timingDisplay.timing, rightX, boxY + 113);
   } else {
-    ctx.font = '11.5px Arial, Helvetica, sans-serif';
+    ctx.font = '11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Order No. : `, rightX - 65, boxY + 48);
-    ctx.font = 'bold 12px monospace';
+    ctx.fillText(`Order No. : `, rightX - 65, boxY + 45);
+    ctx.font = 'bold 11.5px monospace';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(orderNo, rightX, boxY + 48);
+    ctx.fillText(orderNo, rightX, boxY + 45);
 
-    ctx.font = '11.5px Arial, Helvetica, sans-serif';
+    ctx.font = '11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Date : `, rightX - 75, boxY + 68);
-    ctx.font = '11.5px monospace';
+    ctx.fillText(`Date : `, rightX - 75, boxY + 62);
+    ctx.font = '11px monospace';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(bookedDateFormatted, rightX, boxY + 68);
+    ctx.fillText(bookedDateFormatted, rightX, boxY + 62);
 
-    ctx.font = '11.5px Arial, Helvetica, sans-serif';
+    ctx.font = '11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Event day: `, rightX - 85, boxY + 88);
-    ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
+    ctx.fillText(`Event day: `, rightX - 85, boxY + 79);
+    ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(`${dayOfWeek} ${sessionName}`, rightX, boxY + 88);
+    ctx.fillText(`${dayOfWeek} ${sessionName}`, rightX, boxY + 79);
 
-    ctx.font = '11.5px Arial, Helvetica, sans-serif';
+    ctx.font = '11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
-    ctx.fillText(`Event Date: `, rightX - 75, boxY + 108);
-    ctx.font = '11.5px monospace';
+    ctx.fillText(`Event Date: `, rightX - 75, boxY + 96);
+    ctx.font = '11px monospace';
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(evDateSlashFormatted, rightX, boxY + 108);
+    ctx.fillText(evDateSlashFormatted, rightX, boxY + 96);
+
+    ctx.font = 'bold 11px monospace';
+    const timingW = ctx.measureText(timingDisplay.timing).width;
+    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.fillStyle = '#334155';
+    ctx.fillText(`Timings : `, rightX - timingW - 4, boxY + 113);
+    ctx.font = 'bold 11px monospace';
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(timingDisplay.timing, rightX, boxY + 113);
   }
 
   // 4. ITEMIZED TABLE
@@ -484,7 +508,7 @@ export async function renderReceiptToCanvas(
     lY += 22;
     ctx.fillStyle = '#0f172a';
     ctx.font = '11.5px Arial, Helvetica, sans-serif';
-    ctx.fillText(`${evDateShortHeader} ${dayOfWeek} ${sessionName}`, marginX + 10, lY + 18);
+    ctx.fillText(`${evDateShortHeader} ${dayOfWeek} ${sessionName} (${timingDisplay.timing})`, marginX + 10, lY + 18);
     lY += 30;
   }
 

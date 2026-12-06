@@ -1,7 +1,12 @@
 import React from 'react';
 import { BookingRequest } from '../../types';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
-import { getBookingPhones, getBookingExtraCharges, getCachedReceiptTerms } from '../../services/bookingStorage';
+import {
+  getBookingPhones,
+  getBookingExtraCharges,
+  getCachedReceiptTerms,
+  getBookingTimingDisplay,
+} from '../../services/bookingStorage';
 
 export interface EventOrderReceiptProps {
   booking: BookingRequest;
@@ -178,6 +183,7 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
 
   const sessionSlot = (booking.slot || (booking as any).timeSlot || 'day').toLowerCase();
   const sessionName = sessionSlot === 'evening' ? 'Night' : 'Day';
+  const timingDisplay = getBookingTimingDisplay(booking);
 
   // Discount percentage label if available
   let discountPercentageStr = '';
@@ -305,6 +311,9 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
                 <div>
                   Event Date: <span className="font-mono text-slate-800">{evDateSlashFormatted}</span>
                 </div>
+                <div>
+                  Timings : <strong className="font-mono text-slate-900">{timingDisplay.timing}</strong>
+                </div>
               </>
             ) : (
               <>
@@ -319,6 +328,9 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
                 </div>
                 <div>
                   Event Date: <span className="font-mono text-slate-800">{evDateSlashFormatted}</span>
+                </div>
+                <div>
+                  Timings : <strong className="font-mono text-slate-900">{timingDisplay.timing}</strong>
                 </div>
               </>
             )}
@@ -473,6 +485,10 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
                   <div>
                     <span className="text-slate-500 font-semibold">Event Session:</span>{' '}
                     <strong>{evDateShortHeader} {dayOfWeek} {sessionName}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-semibold">Event Timings:</span>{' '}
+                    <strong className="font-mono text-slate-900">{timingDisplay.timing}</strong>
                   </div>
                   <div>
                     <span className="text-slate-500 font-semibold">Reserved Space:</span>{' '}

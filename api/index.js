@@ -1024,6 +1024,7 @@ apiRouter.post("/bookings", async (req, res) => {
       acOption = "ac",
       date,
       slot,
+      customTimings,
       expectedAttendees,
       additionalInfo,
       eventType
@@ -1126,6 +1127,7 @@ apiRouter.post("/bookings", async (req, res) => {
       acOption: acOption || "ac",
       date,
       slot,
+      customTimings: typeof customTimings === "string" && customTimings.trim() ? customTimings.trim() : void 0,
       expectedAttendees: expectedAttendees ? Number(expectedAttendees) : void 0,
       additionalInfo: additionalInfo?.trim(),
       eventType: eventType || "wedding",
@@ -1216,6 +1218,7 @@ apiRouter.get("/bookings/track", async (req, res) => {
     acOption: found.acOption,
     date: found.date,
     slot: found.slot,
+    customTimings: found.customTimings,
     status: found.status,
     totalAmount: found.totalAmount,
     amountPaid: found.amountPaid,
@@ -1256,6 +1259,7 @@ apiRouter.get("/orders/:id", async (req, res) => {
       acOption: found.acOption,
       date: found.date,
       slot: found.slot,
+      customTimings: found.customTimings,
       status: found.status,
       totalAmount: found.totalAmount,
       totalEstimate: found.totalEstimate,
@@ -1316,6 +1320,7 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req, res) =
   const {
     date,
     slot,
+    customTimings,
     packageId,
     packageName,
     hallSelection,
@@ -1380,6 +1385,10 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req, res) =
   const oldPkg = booking.packageName;
   booking.date = targetDate;
   booking.slot = targetSlot;
+  if (customTimings !== void 0) {
+    const cleanedTiming = typeof customTimings === "string" ? customTimings.trim() : "";
+    booking.customTimings = cleanedTiming || void 0;
+  }
   booking.occupiedResources = targetResources;
   booking.hallSelection = targetHall;
   booking.hall = targetHall;

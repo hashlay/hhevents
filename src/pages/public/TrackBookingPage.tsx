@@ -19,7 +19,7 @@ import {
 import { Button } from '../../components/ui/Button';
 import { BackButton } from '../../components/ui/BackButton';
 import { InvoiceModal } from '../../components/ui/InvoiceModal';
-import { trackBooking } from '../../services/bookingStorage';
+import { trackBooking, getBookingTimingDisplay } from '../../services/bookingStorage';
 import { VENUE_INFO } from '../../services/hallData';
 import { BookingRequest } from '../../types';
 
@@ -269,7 +269,7 @@ export const TrackBookingPage: React.FC<{ navigate: (path: string) => void }> = 
                 <div>
                   <span className="text-[#737373] block uppercase">Session Slot</span>
                   <span className="font-bold text-[#252525] text-sm uppercase">
-                    {booking.slot === 'day' ? 'Day (10 AM - 3 PM)' : 'Evening (6 PM - 10 PM)'}
+                    {booking.slot === 'day' ? 'Day' : 'Evening'} ({getBookingTimingDisplay(booking).timing})
                   </span>
                 </div>
               </div>

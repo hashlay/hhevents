@@ -63,6 +63,7 @@ export async function syncBookingsFromServer(): Promise<BookingRequest[]> {
           applicantEmail: b.email,
           eventDate: b.date,
           timeSlot: b.slot,
+          customTimings: b.customTimings || undefined,
           totalAmount: b.totalAmount,
           totalEstimate: b.totalAmount,
           originalAmount: b.originalAmount,
@@ -121,6 +122,7 @@ export async function saveBookingAsync(booking: BookingRequest): Promise<Booking
         acOption: booking.acOption || 'ac',
         date: booking.date || booking.eventDate,
         slot: booking.slot || booking.timeSlot,
+        customTimings: booking.customTimings || undefined,
         expectedAttendees: booking.expectedAttendees || booking.estimatedAttendees,
         additionalInfo: booking.additionalInfo || booking.adminRemarks,
         eventType: booking.eventType || 'wedding',
@@ -157,6 +159,7 @@ export async function saveBookingAsync(booking: BookingRequest): Promise<Booking
           advancePaymentStatus: data.booking.paymentStatus,
           submittedAt: data.booking.submittedAt,
           updatedAt: data.booking.updatedAt,
+          customTimings: data.booking.customTimings,
         };
         cachedBookings = [normalized, ...cachedBookings.filter((b) => b.id !== normalized.id)];
         try {

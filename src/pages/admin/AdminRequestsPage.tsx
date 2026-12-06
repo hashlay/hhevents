@@ -46,6 +46,7 @@ import {
   createEmptyExtraChargeRow,
   draftRowsFromBooking,
 } from '../../components/ui/ExtraChargesEditor';
+import { CustomTimingField } from '../../components/ui/CustomTimingField';
 import {
   shareEventOrderDirectly,
   downloadReceiptAsJpg,
@@ -69,6 +70,8 @@ import {
   getBookingPhones,
   getBookingExtraCharges,
   summarizeExtraCharges,
+  getBookingTimingDisplay,
+  getDefaultTimingForSlot,
 } from '../../services/bookingStorage';
 import { BookingRequest, BookingStatus } from '../../types';
 import {
@@ -283,6 +286,8 @@ Ph:9448151878`;
     date: new Date().toISOString().slice(0, 10),
     hall: 'both' as 'both' | 'hall_1' | 'hall_2',
     slot: 'day' as 'day' | 'evening',
+    useCustomTimings: false,
+    customTimings: '',
     packageId: 'full-ac-hall',
     packageName: 'Full AC Hall (Combined Campus)',
     occasionCategory: 'Wedding / Nikah (Main Ceremony)',
@@ -445,6 +450,8 @@ Ph:9448151878`;
   const [editScheduleForm, setEditScheduleForm] = useState({
     date: '',
     slot: 'day' as 'day' | 'evening',
+    useCustomTimings: false,
+    customTimings: '',
     packageId: '',
     hall: 'both' as 'both' | 'hall_1' | 'hall_2',
     phone: '',
@@ -487,10 +494,13 @@ Ph:9448151878`;
     const existingExtraReason = (bObj.extraChargeReason || '').trim();
 
     const { primary: currentPhone, secondary: currentSecondaryPhone } = getBookingPhones(booking);
+    const currentTiming = getBookingTimingDisplay(booking);
 
     setEditScheduleForm({
       date: currentDate,
       slot: currentSlot,
+      useCustomTimings: currentTiming.isCustom,
+      customTimings: currentTiming.isCustom ? currentTiming.timing : getDefaultTimingForSlot(currentSlot),
       packageId: currentPkgId,
       hall: currentHall,
       phone: currentPhone,
@@ -554,6 +564,9 @@ Ph:9448151878`;
         body: JSON.stringify({
           date: editScheduleForm.date,
           slot: editScheduleForm.slot,
+          customTimings: editScheduleForm.useCustomTimings
+            ? editScheduleForm.customTimings.trim()
+            : '',
           packageId: selectedPkg ? selectedPkg.id : selectedBooking.packageId,
           packageName: targetPkgName,
           hallSelection: targetHall,
@@ -595,6 +608,7 @@ Ph:9448151878`;
             eventDate: data.booking.date,
             slot: data.booking.slot,
             timeSlot: data.booking.slot,
+            customTimings: data.booking.customTimings,
             packageId: data.booking.packageId,
             packageName: data.booking.packageName,
             hall: data.booking.hallSelection || data.booking.hall,
@@ -735,6 +749,10 @@ Ph:9448151878`;
       hallSelection: createForm.hall,
       slot: createForm.slot,
       timeSlot: createForm.slot,
+      customTimings:
+        createForm.useCustomTimings && createForm.customTimings.trim()
+          ? createForm.customTimings.trim()
+          : undefined,
       date: createForm.date,
       eventDate: createForm.date,
       packageId: createForm.packageId,
@@ -784,6 +802,8 @@ Ph:9448151878`;
       date: new Date().toISOString().slice(0, 10),
       hall: packageOptions[0]?.hall || 'both',
       slot: 'day',
+      useCustomTimings: false,
+      customTimings: '',
       packageId: packageOptions[0]?.id || 'full-ac-hall',
       packageName: packageOptions[0]?.name || 'Full AC Hall (Combined Campus)',
       occasionCategory: 'Wedding / Nikah (Main Ceremony)',
@@ -1470,7 +1490,7 @@ Ph:9448151878`;
                               ? 'bg-slate-100 text-slate-500'
                               : 'bg-amber-50 text-amber-800'
                           }`}>
-                            <span>{evDate} ({b.slot || b.timeSlot})</span>
+                            <span>{evDate} ({b.slot || b.timeSlot} &bull; {getBookingTimingDisplay(b).timing})</span>
                             {isToday && <span className="bg-white/30 px-1 rounded text-[9px]">TODAY</span>}
                             {!isToday && !isPast && diffDays === 1 && <span className="text-[10px]">• Tomorrow</span>}
                             {isPast && <span className="text-[10px]">• Past</span>}
@@ -1665,6 +1685,15 @@ Ph:9448151878`;
                                 <div className="space-y-0.5">
                                   <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block">
                                     {sessionSlot}
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-mono block ${
+                                      getBookingTimingDisplay(b).isCustom
+                                        ? 'text-amber-700 font-bold'
+                                        : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {getBookingTimingDisplay(b).timing}
                                   </span>
                                   <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-slate-900">
                                     <span>{evDate}</span>
@@ -1879,6 +1908,20 @@ Ph:9448151878`;
                     </div>
                     <p className="mt-1.5">Date: <strong>{selectedBooking.date || selectedBooking.eventDate}</strong></p>
                     <p>Session: <strong className="uppercase">{selectedBooking.slot || (selectedBooking as any).timeSlot} Session</strong></p>
+                    {(() => {
+                      const t = getBookingTimingDisplay(selectedBooking);
+                      return (
+                        <p>
+                          Timings:{' '}
+                          <strong className="font-mono text-slate-900">{t.timing}</strong>
+                          {t.isCustom && (
+                            <span className="ml-1.5 text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded-full">
+                              Custom
+                            </span>
+                          )}
+                        </p>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -2155,7 +2198,15 @@ Ph:9448151878`;
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          onClick={() => setEditScheduleForm({ ...editScheduleForm, slot: 'day' })}
+                          onClick={() =>
+                            setEditScheduleForm({
+                              ...editScheduleForm,
+                              slot: 'day',
+                              customTimings: editScheduleForm.useCustomTimings
+                                ? editScheduleForm.customTimings
+                                : getDefaultTimingForSlot('day'),
+                            })
+                          }
                           className={`px-2.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 border cursor-pointer ${
                             editScheduleForm.slot === 'day'
                               ? 'bg-[#173D35] text-white border-[#173D35] shadow-xs'
@@ -2168,7 +2219,15 @@ Ph:9448151878`;
 
                         <button
                           type="button"
-                          onClick={() => setEditScheduleForm({ ...editScheduleForm, slot: 'evening' })}
+                          onClick={() =>
+                            setEditScheduleForm({
+                              ...editScheduleForm,
+                              slot: 'evening',
+                              customTimings: editScheduleForm.useCustomTimings
+                                ? editScheduleForm.customTimings
+                                : getDefaultTimingForSlot('evening'),
+                            })
+                          }
                           className={`px-2.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 border cursor-pointer ${
                             editScheduleForm.slot === 'evening'
                               ? 'bg-[#173D35] text-white border-[#173D35] shadow-xs'
@@ -2181,6 +2240,23 @@ Ph:9448151878`;
                       </div>
                     </div>
                   </div>
+
+                  {/* Per-Booking Custom Timing Override inside Dossier Edit */}
+                  <CustomTimingField
+                    slot={editScheduleForm.slot}
+                    enabled={editScheduleForm.useCustomTimings}
+                    value={editScheduleForm.customTimings}
+                    onToggle={(enabled) =>
+                      setEditScheduleForm({
+                        ...editScheduleForm,
+                        useCustomTimings: enabled,
+                        customTimings: enabled
+                          ? editScheduleForm.customTimings || getDefaultTimingForSlot(editScheduleForm.slot)
+                          : '',
+                      })
+                    }
+                    onChange={(val) => setEditScheduleForm({ ...editScheduleForm, customTimings: val })}
+                  />
 
                   {/* 3. Package Selection */}
                   <div className="space-y-1.5">
@@ -3619,18 +3695,45 @@ Ph:9448151878`;
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Session Slot *
-                </label>
-                <select
-                  value={createForm.slot}
-                  onChange={(e) => setCreateForm({ ...createForm, slot: e.target.value as 'day' | 'evening' })}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] bg-white font-medium"
-                >
-                  <option value="day">Day Session (10 AM – 3 PM)</option>
-                  <option value="evening">Evening Session (6 PM – 10 PM)</option>
-                </select>
+              <div className="space-y-2">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Session Slot *
+                  </label>
+                  <select
+                    value={createForm.slot}
+                    onChange={(e) => {
+                      const nextSlot = e.target.value as 'day' | 'evening';
+                      setCreateForm({
+                        ...createForm,
+                        slot: nextSlot,
+                        customTimings: createForm.useCustomTimings
+                          ? getDefaultTimingForSlot(nextSlot)
+                          : '',
+                      });
+                    }}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#173D35] bg-white font-medium"
+                  >
+                    <option value="day">Day Session (10 AM – 3 PM)</option>
+                    <option value="evening">Evening Session (6 PM – 10 PM)</option>
+                  </select>
+                </div>
+
+                <CustomTimingField
+                  slot={createForm.slot}
+                  enabled={createForm.useCustomTimings}
+                  value={createForm.customTimings}
+                  onToggle={(enabled) =>
+                    setCreateForm({
+                      ...createForm,
+                      useCustomTimings: enabled,
+                      customTimings: enabled
+                        ? createForm.customTimings || getDefaultTimingForSlot(createForm.slot)
+                        : '',
+                    })
+                  }
+                  onChange={(val) => setCreateForm({ ...createForm, customTimings: val })}
+                />
               </div>
 
               <div>

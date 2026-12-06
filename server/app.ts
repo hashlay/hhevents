@@ -479,6 +479,7 @@ apiRouter.post("/bookings", async (req: Request, res: Response) => {
       acOption = "ac",
       date,
       slot,
+      customTimings,
       expectedAttendees,
       additionalInfo,
       eventType,
@@ -612,6 +613,7 @@ apiRouter.post("/bookings", async (req: Request, res: Response) => {
       acOption: acOption || "ac",
       date,
       slot,
+      customTimings: typeof customTimings === "string" && customTimings.trim() ? customTimings.trim() : undefined,
       expectedAttendees: expectedAttendees ? Number(expectedAttendees) : undefined,
       additionalInfo: additionalInfo?.trim(),
       eventType: eventType || "wedding",
@@ -714,6 +716,7 @@ apiRouter.get("/bookings/track", async (req: Request, res: Response) => {
     acOption: found.acOption,
     date: found.date,
     slot: found.slot,
+    customTimings: found.customTimings,
     status: found.status,
     totalAmount: found.totalAmount,
     amountPaid: found.amountPaid,
@@ -757,6 +760,7 @@ apiRouter.get("/orders/:id", async (req: Request, res: Response) => {
       acOption: found.acOption,
       date: found.date,
       slot: found.slot,
+      customTimings: found.customTimings,
       status: found.status,
       totalAmount: found.totalAmount,
       totalEstimate: found.totalEstimate,
@@ -830,6 +834,7 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req: Reques
   const {
     date,
     slot,
+    customTimings,
     packageId,
     packageName,
     hallSelection,
@@ -905,6 +910,10 @@ apiRouter.patch("/bookings/:id/reschedule", requireAdminAuth, async (req: Reques
 
   booking.date = targetDate;
   booking.slot = targetSlot;
+  if (customTimings !== undefined) {
+    const cleanedTiming = typeof customTimings === "string" ? customTimings.trim() : "";
+    booking.customTimings = cleanedTiming || undefined;
+  }
   booking.occupiedResources = targetResources;
   booking.hallSelection = targetHall;
   booking.hall = targetHall;

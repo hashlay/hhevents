@@ -264,6 +264,7 @@ export interface BookingRecord {
   acOption: 'ac' | 'non_ac';
   date: string; // YYYY-MM-DD
   slot: 'day' | 'evening'; // 'day' (10 AM - 3 PM), 'evening' (6 PM - 10 PM)
+  customTimings?: string;
   expectedAttendees?: number;
   additionalInfo?: string;
   eventType?: string;
