@@ -2,9 +2,18 @@ import html2canvas from 'html2canvas';
 import { BookingRequest } from '../types';
 import { renderReceiptToBlob } from './receiptCanvasRenderer';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from './defaultSignature';
-import { getBookingPhones, getBookingExtraCharges } from './bookingStorage';
+import {
+  getBookingPhones,
+  getBookingExtraCharges,
+  SETTINGS_LOCAL_CACHE_KEY,
+  DEFAULT_EVENT_ORDER_TERMS,
+  DEFAULT_BILL_TERMS,
+  getCachedReceiptTerms,
+} from './bookingStorage';
 
-export const SETTINGS_CACHE_KEY = 'hh_events_local_settings_v4';
+export { DEFAULT_EVENT_ORDER_TERMS, DEFAULT_BILL_TERMS, getCachedReceiptTerms };
+
+export const SETTINGS_CACHE_KEY = SETTINGS_LOCAL_CACHE_KEY;
 
 export const DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE = `Dear Customer ({customerName}),
 
@@ -74,6 +83,9 @@ export function cacheVenueSettings(data: any): void {
     const existingRaw = localStorage.getItem(SETTINGS_CACHE_KEY);
     const existing = existingRaw ? JSON.parse(existingRaw) : {};
     localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify({ ...existing, ...data }));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('hh_settings_updated'));
+    }
   } catch {}
 }
 

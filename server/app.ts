@@ -1504,6 +1504,9 @@ apiRouter.get("/settings", async (req: Request, res: Response) => {
   if (!db.settings.signatoryName) {
     db.settings.signatoryName = 'Authorized Signatory';
   }
+  if (db.settings.showTermsOnBill === undefined) {
+    db.settings.showTermsOnBill = false;
+  }
   res.json(db.settings);
 });
 

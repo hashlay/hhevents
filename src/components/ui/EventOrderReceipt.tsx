@@ -1,7 +1,7 @@
 import React from 'react';
 import { BookingRequest } from '../../types';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
-import { getBookingPhones, getBookingExtraCharges } from '../../services/bookingStorage';
+import { getBookingPhones, getBookingExtraCharges, getCachedReceiptTerms } from '../../services/bookingStorage';
 
 export interface EventOrderReceiptProps {
   booking: BookingRequest;
@@ -75,6 +75,19 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
   className = '',
   mode = 'auto',
 }) => {
+  const [receiptTerms, setReceiptTerms] = React.useState(() => getCachedReceiptTerms());
+
+  React.useEffect(() => {
+    const syncTerms = () => setReceiptTerms(getCachedReceiptTerms());
+    syncTerms();
+    window.addEventListener('hh_settings_updated', syncTerms);
+    window.addEventListener('storage', syncTerms);
+    return () => {
+      window.removeEventListener('hh_settings_updated', syncTerms);
+      window.removeEventListener('storage', syncTerms);
+    };
+  }, []);
+
   if (!booking) return null;
 
   // Mode resolution:
@@ -475,29 +488,33 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
               </>
             )}
 
-            {/* Terms and Conditions */}
-            <div className="bg-[#0082a6] text-white font-bold py-1 px-3 text-[11px]">
-              Terms and Conditions :
-            </div>
-            <div className="p-2.5 text-[11px] leading-relaxed text-slate-800 space-y-1.5">
-              <p>
-                <strong>1) Hall Timings (ಹಾಲ್ ಸಮಯಗಳು)</strong>
-                <br />
-                Morning - 10:00AM To 3:00PM ಬೆಳಿಗ್ಗೆ 10:00 ರಿಂದ ಮಧ್ಯಾಹ್ನ 3:00 ರವರೆಗೆ
-                <br />
-                Evening - 6:00 PM To 10:00PM ಸಂಜೆ 6:00 ರಿಂದ ರಾತ್ರಿ 10:00 ರವರೆಗೆ
-              </p>
-              <p>
-                <strong>
-                  2) Advance Amount is non refundable. ಮುಂಗಡ ಮೊತ್ತವನ್ನು ಮರುಪಾವತಿಸಲಾಗುವುದಿಲ್ಲ.
-                </strong>
-              </p>
-              {isBillMode && (
-                <p>
-                  <strong>3) Decoration done by the party.</strong>
-                </p>
-              )}
-            </div>
+            {/* Terms and Conditions — Mandatory on Event Orders, Optional Toggle on Official Bills */}
+            {(!isBillMode || receiptTerms.showTermsOnBill) && (
+              <>
+                <div className="bg-[#0082a6] text-white font-bold py-1 px-3 text-[11px]">
+                  Terms and Conditions :
+                </div>
+                <div className="p-2.5 text-[11px] leading-relaxed text-slate-800 space-y-1">
+                  {(isBillMode ? receiptTerms.billTerms : receiptTerms.eventOrderTerms)
+                    .split('\n')
+                    .map((line, idx) => {
+                      const trimmed = line.trim();
+                      if (!trimmed) {
+                        return <div key={idx} className="h-1" />;
+                      }
+                      const isPointHeading = /^\d+[).]/.test(trimmed);
+                      return (
+                        <div
+                          key={idx}
+                          className={isPointHeading ? 'font-bold text-slate-900' : 'text-slate-700'}
+                        >
+                          {line}
+                        </div>
+                      );
+                    })}
+                </div>
+              </>
+            )}
           </div>
         </div>
 

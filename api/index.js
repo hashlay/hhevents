@@ -1876,6 +1876,9 @@ apiRouter.get("/settings", async (req, res) => {
   if (!db.settings.signatoryName) {
     db.settings.signatoryName = "Authorized Signatory";
   }
+  if (db.settings.showTermsOnBill === void 0) {
+    db.settings.showTermsOnBill = false;
+  }
   res.json(db.settings);
 });
 apiRouter.put("/settings", requireAdminAuth, async (req, res) => {

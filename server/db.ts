@@ -338,6 +338,9 @@ export interface VenueSettingsRecord {
   signatoryName?: string;
   eventOrderCaptionTemplate?: string;
   billCaptionTemplate?: string;
+  eventOrderTerms?: string;
+  billTerms?: string;
+  showTermsOnBill?: boolean;
   updatedAt: string;
 }
 

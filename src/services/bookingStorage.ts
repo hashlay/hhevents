@@ -189,6 +189,53 @@ export function summarizeExtraCharges(
   };
 }
 
+export const SETTINGS_LOCAL_CACHE_KEY = 'hh_events_local_settings_v4';
+
+export const DEFAULT_EVENT_ORDER_TERMS = `1) Hall Timings (ಹಾಲ್ ಸಮಯಗಳು)
+Morning - 10:00AM To 3:00PM ಬೆಳಿಗ್ಗೆ 10:00 ರಿಂದ ಮಧ್ಯಾಹ್ನ 3:00 ರವರೆಗೆ
+Evening - 6:00 PM To 10:00PM ಸಂಜೆ 6:00 ರಿಂದ ರಾತ್ರಿ 10:00 ರವರೆಗೆ
+
+2) Advance Amount is non refundable. ಮುಂಗಡ ಮೊತ್ತವನ್ನು ಮರುಪಾವತಿಸಲಾಗುವುದಿಲ್ಲ.`;
+
+export const DEFAULT_BILL_TERMS = `1) Hall Timings (ಹಾಲ್ ಸಮಯಗಳು)
+Morning - 10:00AM To 3:00PM ಬೆಳಿಗ್ಗೆ 10:00 ರಿಂದ ಮಧ್ಯಾಹ್ನ 3:00 ರವರೆಗೆ
+Evening - 6:00 PM To 10:00PM ಸಂಜೆ 6:00 ರಿಂದ ರಾತ್ರಿ 10:00 ರವರೆಗೆ
+
+2) Advance Amount is non refundable. ಮುಂಗಡ ಮೊತ್ತವನ್ನು ಮರುಪಾವತಿಸಲಾಗುವುದಿಲ್ಲ.
+
+3) Decoration done by the party.`;
+
+export function getCachedReceiptTerms(): {
+  eventOrderTerms: string;
+  billTerms: string;
+  showTermsOnBill: boolean;
+} {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(SETTINGS_LOCAL_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          eventOrderTerms:
+            typeof parsed.eventOrderTerms === 'string' && parsed.eventOrderTerms.trim()
+              ? parsed.eventOrderTerms
+              : DEFAULT_EVENT_ORDER_TERMS,
+          billTerms:
+            typeof parsed.billTerms === 'string' && parsed.billTerms.trim()
+              ? parsed.billTerms
+              : DEFAULT_BILL_TERMS,
+          showTermsOnBill: parsed.showTermsOnBill === true,
+        };
+      }
+    }
+  } catch {}
+  return {
+    eventOrderTerms: DEFAULT_EVENT_ORDER_TERMS,
+    billTerms: DEFAULT_BILL_TERMS,
+    showTermsOnBill: false,
+  };
+}
+
 export function trackBooking(query: string): BookingRequest | null {
   const clean = (query || '').trim().toLowerCase();
   if (!clean) return null;

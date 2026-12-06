@@ -1,7 +1,7 @@
 import { BookingRequest } from '../types';
 import { numberToWordsIndian } from '../components/ui/EventOrderReceipt';
 import { DEFAULT_AUTHORIZED_SIGNATURE } from './defaultSignature';
-import { getBookingPhones, getBookingExtraCharges } from './bookingStorage';
+import { getBookingPhones, getBookingExtraCharges, getCachedReceiptTerms } from './bookingStorage';
 
 /**
  * Loads an image from a data URI or URL into an HTMLImageElement with promise support.
@@ -487,41 +487,57 @@ export async function renderReceiptToCanvas(
     lY += 30;
   }
 
-  // Terms and Conditions Section
-  ctx.fillStyle = '#0082a6';
-  ctx.fillRect(marginX, lY, splitX - marginX, 22);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
-  ctx.fillText('Terms and Conditions :', marginX + 10, lY + 15);
+  // Terms and Conditions Section — Mandatory on Event Orders, Optional Toggle on Official Bills
+  const { eventOrderTerms, billTerms, showTermsOnBill } = getCachedReceiptTerms();
+  if (!isBill || showTermsOnBill) {
+    ctx.fillStyle = '#0082a6';
+    ctx.fillRect(marginX, lY, splitX - marginX, 22);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('Terms and Conditions :', marginX + 10, lY + 15);
 
-  lY += 22;
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 10.5px Arial, Helvetica, sans-serif';
-  ctx.fillText('1) Hall Timings (ಹಾಲ್ ಸಮಯಗಳು)', marginX + 10, lY + 16);
+    lY += 22;
+    const activeTermsText = isBill ? billTerms : eventOrderTerms;
+    const maxTermsWidth = splitX - marginX - 20;
+    const maxTermsBottomY = gridY + gridH - 12;
+    let termsCursorY = lY + 16;
 
-  ctx.font = '10px Arial, Helvetica, sans-serif';
-  ctx.fillStyle = '#334155';
-  ctx.fillText(
-    'Morning - 10:00AM To 3:00PM ಬೆಳಿಗ್ಗೆ 10:00 ರಿಂದ ಮಧ್ಯಾಹ್ನ 3:00 ರವರೆಗೆ',
-    marginX + 10,
-    lY + 32
-  );
-  ctx.fillText(
-    'Evening - 6:00 PM To 10:00PM ಸಂಜೆ 6:00 ರಿಂದ ರಾತ್ರಿ 10:00 ರವರೆಗೆ',
-    marginX + 10,
-    lY + 48
-  );
+    const lines = activeTermsText.split('\n');
+    for (const rawLine of lines) {
+      if (termsCursorY > maxTermsBottomY) break;
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        termsCursorY += 7;
+        continue;
+      }
 
-  ctx.font = 'bold 10.5px Arial, Helvetica, sans-serif';
-  ctx.fillStyle = '#0f172a';
-  ctx.fillText(
-    '2) Advance Amount is non refundable. ಮುಂಗಡ ಮೊತ್ತವನ್ನು ಮರುಪಾವತಿಸಲಾಗುವುದಿಲ್ಲ.',
-    marginX + 10,
-    lY + 70
-  );
+      const isHeading = /^\d+[).]/.test(trimmed);
+      ctx.font = isHeading
+        ? 'bold 10.5px Arial, Helvetica, sans-serif'
+        : '10px Arial, Helvetica, sans-serif';
+      ctx.fillStyle = isHeading ? '#0f172a' : '#334155';
 
-  if (isBill) {
-    ctx.fillText('3) Decoration done by the party.', marginX + 10, lY + 90);
+      // Simple word wrap within left column
+      const words = rawLine.split(' ');
+      let currentLine = '';
+      for (const word of words) {
+        const candidate = currentLine ? `${currentLine} ${word}` : word;
+        if (ctx.measureText(candidate).width > maxTermsWidth && currentLine) {
+          if (termsCursorY <= maxTermsBottomY) {
+            ctx.fillText(currentLine, marginX + 10, termsCursorY);
+          }
+          termsCursorY += 15;
+          currentLine = word;
+        } else {
+          currentLine = candidate;
+        }
+      }
+      if (currentLine && termsCursorY <= maxTermsBottomY) {
+        ctx.fillText(currentLine, marginX + 10, termsCursorY);
+        termsCursorY += 16;
+      }
+    }
   }
 
   // RIGHT COLUMN: Amounts & Signatory

@@ -27,8 +27,11 @@ import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
 import {
   DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE,
   DEFAULT_BILL_CAPTION_TEMPLATE,
+  DEFAULT_EVENT_ORDER_TERMS,
+  DEFAULT_BILL_TERMS,
   CAPTION_PLACEHOLDERS,
   buildEventOrderCaption,
+  cacheVenueSettings,
   SETTINGS_CACHE_KEY,
 } from '../../services/eventOrderShare';
 
@@ -82,6 +85,10 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
     DEFAULT_BILL_CAPTION_TEMPLATE
   );
   const [activeCaptionTab, setActiveCaptionTab] = useState<'event_order' | 'bill'>('event_order');
+  const [eventOrderTerms, setEventOrderTerms] = useState<string>(DEFAULT_EVENT_ORDER_TERMS);
+  const [billTerms, setBillTerms] = useState<string>(DEFAULT_BILL_TERMS);
+  const [showTermsOnBill, setShowTermsOnBill] = useState<boolean>(false);
+  const [activeTermsTab, setActiveTermsTab] = useState<'event_order' | 'bill'>('event_order');
   const [isSaving, setIsSaving] = useState(false);
 
   const getAuthToken = () => {
@@ -120,7 +127,16 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
           if (typeof data.billCaptionTemplate === 'string' && data.billCaptionTemplate.trim()) {
             setBillCaptionTemplate(data.billCaptionTemplate);
           }
-          localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
+          if (typeof data.eventOrderTerms === 'string' && data.eventOrderTerms.trim()) {
+            setEventOrderTerms(data.eventOrderTerms);
+          }
+          if (typeof data.billTerms === 'string' && data.billTerms.trim()) {
+            setBillTerms(data.billTerms);
+          }
+          if (typeof data.showTermsOnBill === 'boolean') {
+            setShowTermsOnBill(data.showTermsOnBill);
+          }
+          cacheVenueSettings(data);
         }
       })
       .catch(() => {
@@ -147,6 +163,15 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
             }
             if (typeof parsed.billCaptionTemplate === 'string' && parsed.billCaptionTemplate.trim()) {
               setBillCaptionTemplate(parsed.billCaptionTemplate);
+            }
+            if (typeof parsed.eventOrderTerms === 'string' && parsed.eventOrderTerms.trim()) {
+              setEventOrderTerms(parsed.eventOrderTerms);
+            }
+            if (typeof parsed.billTerms === 'string' && parsed.billTerms.trim()) {
+              setBillTerms(parsed.billTerms);
+            }
+            if (typeof parsed.showTermsOnBill === 'boolean') {
+              setShowTermsOnBill(parsed.showTermsOnBill);
             }
           }
         } catch (e) {
@@ -212,11 +237,14 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
       signatoryName: signatoryName.trim() || 'Authorized Signatory',
       eventOrderCaptionTemplate: eventOrderCaptionTemplate.trim() || DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE,
       billCaptionTemplate: billCaptionTemplate.trim() || DEFAULT_BILL_CAPTION_TEMPLATE,
+      eventOrderTerms: eventOrderTerms.trim() || DEFAULT_EVENT_ORDER_TERMS,
+      billTerms: billTerms.trim() || DEFAULT_BILL_TERMS,
+      showTermsOnBill: Boolean(showTermsOnBill),
       updatedAt: new Date().toISOString(),
     };
 
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(payload));
+      cacheVenueSettings(payload);
 
       const activeToken = getAuthToken();
       const res = await fetch('/api/settings', {
@@ -252,6 +280,9 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
     setSignatoryName('Authorized Signatory');
     setEventOrderCaptionTemplate(DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE);
     setBillCaptionTemplate(DEFAULT_BILL_CAPTION_TEMPLATE);
+    setEventOrderTerms(DEFAULT_EVENT_ORDER_TERMS);
+    setBillTerms(DEFAULT_BILL_TERMS);
+    setShowTermsOnBill(false);
     localStorage.removeItem(SETTINGS_KEY);
     showToast('Settings restored to venue defaults', 'info');
   };
@@ -660,6 +691,205 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
                     }
                   )}
                 </pre>
+              </div>
+            </div>
+          </Card>
+
+          {/* Document Terms & Conditions (Event Order Mandatory + Bill Toggleable) */}
+          <Card className="p-6 sm:p-8 bg-white border border-slate-200 shadow-sm space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#0082a6]/10 text-[#0082a6] flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 font-serif-heading">
+                    Document Terms &amp; Conditions (Event Order &amp; Bill)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Customize printed &amp; JPG Terms and Conditions. Mandatory on Event Orders; optional toggle for Official Bills.
+                  </p>
+                </div>
+              </div>
+
+              <Button
+                type="submit"
+                variant="gold"
+                size="sm"
+                isLoading={isSaving}
+                leftIcon={<Save className="w-3.5 h-3.5" />}
+                className="shrink-0 self-start sm:self-auto"
+              >
+                Save Terms
+              </Button>
+            </div>
+
+            {/* Bill Terms ON/OFF Visibility Toggle Banner */}
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-slate-900">
+                    Show Terms &amp; Conditions on Official Bill / Invoice
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                      showTermsOnBill
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    {showTermsOnBill ? 'ON — Printed on Bills' : 'OFF — Blank Space on Bills'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Event Order Terms are always printed (mandatory). When Bill Terms are turned OFF, that section remains cleanly blank on Bills.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showTermsOnBill}
+                onClick={() => setShowTermsOnBill((v) => !v)}
+                className={`relative inline-flex h-7 w-14 shrink-0 items-center rounded-full border-2 transition-colors cursor-pointer ${
+                  showTermsOnBill
+                    ? 'bg-emerald-600 border-emerald-600'
+                    : 'bg-slate-300 border-slate-300'
+                }`}
+                title="Toggle Terms & Conditions on Bills"
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                    showTermsOnBill ? 'translate-x-7' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Document Selector Tabs */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setActiveTermsTab('event_order')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    activeTermsTab === 'event_order'
+                      ? 'bg-[#173D35] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <span>Event Order Terms</span>
+                  <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 uppercase">
+                    Mandatory
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTermsTab('bill')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    activeTermsTab === 'bill'
+                      ? 'bg-[#173D35] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <span>Bill / Invoice Terms</span>
+                  <span
+                    className={`text-[9.5px] px-1.5 py-0.2 rounded uppercase font-bold ${
+                      showTermsOnBill
+                        ? 'bg-emerald-500/25 text-emerald-200'
+                        : 'bg-slate-500/20 text-slate-300'
+                    }`}
+                  >
+                    {showTermsOnBill ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTermsTab === 'event_order') {
+                    setEventOrderTerms(DEFAULT_EVENT_ORDER_TERMS);
+                    showToast('Event Order terms restored to default (click Save to apply).', 'info');
+                  } else {
+                    setBillTerms(DEFAULT_BILL_TERMS);
+                    showToast('Bill terms restored to default (click Save to apply).', 'info');
+                  }
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg border border-slate-200 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset {activeTermsTab === 'event_order' ? 'Event Order' : 'Bill'} Terms</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+              {/* Terms Textarea */}
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide">
+                  {activeTermsTab === 'event_order'
+                    ? 'Event Order Terms & Conditions Text'
+                    : 'Bill / Invoice Terms & Conditions Text'}
+                </label>
+                <textarea
+                  rows={8}
+                  value={activeTermsTab === 'event_order' ? eventOrderTerms : billTerms}
+                  onChange={(e) => {
+                    if (activeTermsTab === 'event_order') {
+                      setEventOrderTerms(e.target.value);
+                    } else {
+                      setBillTerms(e.target.value);
+                    }
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs leading-relaxed focus:ring-2 focus:ring-[#0082a6] focus:outline-none bg-white text-slate-900"
+                  placeholder="Enter document terms & conditions (start numbered points with 1), 2), 3)...)"
+                />
+                <p className="text-[11px] text-slate-500">
+                  Tip: Lines beginning with <code className="font-mono bg-slate-100 px-1 rounded">1)</code>,{' '}
+                  <code className="font-mono bg-slate-100 px-1 rounded">2)</code>, etc. are printed in bold automatically on Event Orders, Bills, and downloaded JPGs.
+                </p>
+              </div>
+
+              {/* Live Document Preview Box */}
+              <div className="rounded-xl border border-[#0082a6] overflow-hidden bg-white shadow-2xs">
+                <div className="bg-[#0082a6] text-white font-bold py-1 px-3 text-[11px] flex items-center justify-between">
+                  <span>
+                    {activeTermsTab === 'event_order'
+                      ? 'Terms and Conditions : (Event Order Preview)'
+                      : showTermsOnBill
+                      ? 'Terms and Conditions : (Bill Preview)'
+                      : 'Bill Bottom-Left Area (Terms Turned OFF)'}
+                  </span>
+                </div>
+
+                {activeTermsTab === 'bill' && !showTermsOnBill ? (
+                  <div className="p-6 text-center space-y-1.5 bg-slate-50/40 min-h-[170px] flex flex-col items-center justify-center">
+                    <span className="text-xs font-semibold text-slate-500">
+                      Position left cleanly blank on Bills
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      Turn ON the switch above anytime to print Bill Terms &amp; Conditions here.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="p-3 text-[11px] leading-relaxed text-slate-800 space-y-1 min-h-[170px]">
+                    {(activeTermsTab === 'event_order' ? eventOrderTerms : billTerms)
+                      .split('\n')
+                      .map((line, idx) => {
+                        const trimmed = line.trim();
+                        if (!trimmed) return <div key={idx} className="h-1" />;
+                        const isHeading = /^\d+[).]/.test(trimmed);
+                        return (
+                          <div
+                            key={idx}
+                            className={isHeading ? 'font-bold text-slate-900' : 'text-slate-700'}
+                          >
+                            {line}
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
               </div>
             </div>
           </Card>
