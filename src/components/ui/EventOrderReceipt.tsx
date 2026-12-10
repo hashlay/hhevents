@@ -112,7 +112,7 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
     (booking as any).totalAmount !== undefined
       ? Number((booking as any).totalAmount)
       : (booking.totalEstimate || booking.estimatedAmount || 20000);
-  const discountAmount = Number(booking.discountAmount) || 0;
+  const explicitDiscount = Number(booking.discountAmount) || 0;
   const extraChargeItems = getBookingExtraCharges(booking);
   const extraCharge =
     extraChargeItems.reduce((sum, item) => sum + item.amount, 0) ||
@@ -120,7 +120,14 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
     0;
   const baseRent =
     Number(booking.originalAmount || booking.packagePrice) ||
-    (totalAmount + discountAmount - extraCharge);
+    (totalAmount + explicitDiscount - extraCharge);
+  const impliedNetHall = Math.max(0, totalAmount - extraCharge);
+  const discountAmount =
+    explicitDiscount > 0
+      ? explicitDiscount
+      : baseRent > impliedNetHall
+      ? baseRent - impliedNetHall
+      : 0;
   const netHallAmount = Math.max(0, baseRent - discountAmount);
 
   const amountPaid =
@@ -338,129 +345,65 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
         </div>
       </div>
 
-      {/* Itemized Table */}
-      {isBillMode ? (
-        /* Bill Table format matching Image 3 */
-        <div className="border border-[#0082a6] border-t-0 text-xs overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#0082a6] text-white text-[11px] font-bold">
-                <th className="py-1 px-2 border-r border-[#0082a6]/40 text-center w-8">#</th>
-                <th className="py-1 px-3 border-r border-[#0082a6]/40">Item name</th>
-                <th className="py-1 px-2 border-r border-[#0082a6]/40 text-center w-16">Quantity</th>
-                <th className="py-1 px-3 border-r border-[#0082a6]/40 text-right w-28">Price/ Unit</th>
-                <th className="py-1 px-3 text-right w-28">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 text-slate-800 font-medium">
-              <tr className="hover:bg-slate-50/50">
-                <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">1</td>
-                <td className="py-2 px-3 border-r border-slate-200 text-slate-900">
-                  <div className="font-bold">{receiptItemName}</div>
-                  <div className="text-[11px] font-semibold text-[#0082a6] mt-0.5">
-                    Wing / Space: {wingLabel}
-                  </div>
+      {/* Itemized Table (Unified 6-column format with Discount & Percentage for both Event Order and Bill) */}
+      <div className="border border-[#0082a6] border-t-0 text-xs overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="bg-[#0082a6] text-white text-[11px] font-bold">
+              <th className="py-1 px-2 border-r border-[#0082a6]/40 text-center w-8">#</th>
+              <th className="py-1 px-3 border-r border-[#0082a6]/40">Item name</th>
+              <th className="py-1 px-2 border-r border-[#0082a6]/40 text-center w-16">Quantity</th>
+              <th className="py-1 px-3 border-r border-[#0082a6]/40 text-right w-24">Price/ Unit</th>
+              <th className="py-1 px-3 border-r border-[#0082a6]/40 text-right w-32">Discount</th>
+              <th className="py-1 px-3 text-right w-24">Amount</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 text-slate-800 font-medium">
+            <tr className="hover:bg-slate-50/50">
+              <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">1</td>
+              <td className="py-2 px-3 border-r border-slate-200 text-slate-900">
+                <div className="font-bold">{receiptItemName}</div>
+                <div className="text-[11px] font-semibold text-[#0082a6] mt-0.5">
+                  Wing / Space: {wingLabel}
+                </div>
+              </td>
+              <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">1</td>
+              <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">
+                ₹ {baseRent.toFixed(2)}
+              </td>
+              <td className="py-2 px-3 border-r border-slate-200 text-right font-mono text-emerald-800 font-semibold">
+                {discountAmount > 0 ? (
+                  <span>
+                    ₹ {discountAmount.toFixed(2)} {discountPercentageStr}
+                  </span>
+                ) : (
+                  '₹ 0.00'
+                )}
+              </td>
+              <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                ₹ {netHallAmount.toFixed(2)}
+              </td>
+            </tr>
+
+            {extraChargeItems.map((item, idx) => (
+              <tr key={item.id || idx} className="hover:bg-slate-50/50">
+                <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">{idx + 2}</td>
+                <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-900">
+                  {item.label}
                 </td>
                 <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">1</td>
                 <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">
-                  {baseRent.toLocaleString('en-IN', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  ₹ {item.amount.toFixed(2)}
                 </td>
+                <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">-</td>
                 <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                  {netHallAmount.toLocaleString('en-IN', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  ₹ {item.amount.toFixed(2)}
                 </td>
               </tr>
-
-              {extraChargeItems.map((item, idx) => (
-                <tr key={item.id || idx} className="hover:bg-slate-50/50">
-                  <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">{idx + 2}</td>
-                  <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-900">
-                    {item.label}
-                  </td>
-                  <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">1</td>
-                  <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">
-                    {item.amount.toLocaleString('en-IN', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </td>
-                  <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                    {item.amount.toLocaleString('en-IN', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        /* Event Order Table format with Discount column */
-        <div className="border border-[#0082a6] border-t-0 text-xs overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#0082a6] text-white text-[11px] font-bold">
-                <th className="py-1 px-2 border-r border-[#0082a6]/40 text-center w-8">#</th>
-                <th className="py-1 px-3 border-r border-[#0082a6]/40">Item name</th>
-                <th className="py-1 px-2 border-r border-[#0082a6]/40 text-center w-16">Quantity</th>
-                <th className="py-1 px-3 border-r border-[#0082a6]/40 text-right w-24">Price/ Unit</th>
-                <th className="py-1 px-3 border-r border-[#0082a6]/40 text-right w-32">Discount</th>
-                <th className="py-1 px-3 text-right w-24">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 text-slate-800 font-medium">
-              <tr className="hover:bg-slate-50/50">
-                <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">1</td>
-                <td className="py-2 px-3 border-r border-slate-200 text-slate-900">
-                  <div className="font-bold">{receiptItemName}</div>
-                  <div className="text-[11px] font-semibold text-[#0082a6] mt-0.5">
-                    Wing / Space: {wingLabel}
-                  </div>
-                </td>
-                <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">1</td>
-                <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">
-                  ₹ {baseRent.toFixed(2)}
-                </td>
-                <td className="py-2 px-3 border-r border-slate-200 text-right font-mono text-emerald-800 font-semibold">
-                  {discountAmount > 0 ? (
-                    <span>
-                      ₹ {discountAmount.toFixed(2)} {discountPercentageStr}
-                    </span>
-                  ) : (
-                    '₹ 0.00'
-                  )}
-                </td>
-                <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                  ₹ {netHallAmount.toFixed(2)}
-                </td>
-              </tr>
-
-              {extraChargeItems.map((item, idx) => (
-                <tr key={item.id || idx} className="hover:bg-slate-50/50">
-                  <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">{idx + 2}</td>
-                  <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-900">
-                    {item.label}
-                  </td>
-                  <td className="py-2 px-2 border-r border-slate-200 text-center font-mono">1</td>
-                  <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">
-                    ₹ {item.amount.toFixed(2)}
-                  </td>
-                  <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">-</td>
-                  <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                    ₹ {item.amount.toFixed(2)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       {/* Lower Grid (Left: Words & Terms | Right: Amounts & Signatory) */}
       <div className="grid grid-cols-12 border border-[#0082a6] border-t-0 text-xs">
@@ -540,95 +483,35 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
             <div className="bg-[#0082a6] text-white font-bold py-1 px-3 text-[11px]">
               Amounts
             </div>
-            {isBillMode ? (
-              /* Bill Amounts Breakdown */
-              <table className="w-full text-xs">
-                <tbody className="divide-y divide-slate-200">
-                  <tr>
-                    <td className="py-1.5 px-3 text-slate-700">Sub Total</td>
-                    <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">
-                      ₹{' '}
-                      {baseRent.toLocaleString('en-IN', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </td>
-                  </tr>
-                  {extraChargeItems.map((item, idx) => (
-                    <tr key={item.id || idx}>
-                      <td className="py-1.5 px-3 text-slate-700">{item.label}</td>
-                      <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">
-                        ₹{' '}
-                        {item.amount.toLocaleString('en-IN', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </td>
-                    </tr>
-                  ))}
-                  <tr className="bg-slate-50/70 font-bold">
-                    <td className="py-2 px-3 text-slate-900">Total</td>
-                    <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">
-                      ₹{' '}
-                      {totalAmount.toLocaleString('en-IN', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-1.5 px-3 text-slate-700">Received</td>
-                    <td className="py-1.5 px-3 text-right font-mono font-medium text-emerald-700">
-                      ₹{' '}
-                      {amountPaid.toLocaleString('en-IN', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </td>
-                  </tr>
-                  <tr className="font-bold">
-                    <td className="py-2 px-3 text-slate-900">Balance</td>
-                    <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">
-                      ₹{' '}
-                      {balanceDue.toLocaleString('en-IN', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            ) : (
-              /* Event Order Amounts Breakdown */
-              <table className="w-full text-xs">
-                <tbody className="divide-y divide-slate-200">
-                  <tr>
-                    <td className="py-1.5 px-3 text-slate-700">Sub Total</td>
-                    <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">
-                      ₹ {totalAmount.toFixed(2)}
-                    </td>
-                  </tr>
-                  <tr className="bg-slate-50/70 font-bold">
-                    <td className="py-2 px-3 text-slate-900">Total</td>
-                    <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">
-                      ₹ {totalAmount.toFixed(2)}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-1.5 px-3 text-slate-700">Advance</td>
-                    <td className="py-1.5 px-3 text-right font-mono font-medium text-emerald-700">
-                      ₹ {amountPaid.toFixed(2)}
-                    </td>
-                  </tr>
-                  <tr className="font-bold">
-                    <td className="py-2 px-3 text-slate-900">Balance</td>
-                    <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">
-                      ₹ {balanceDue.toFixed(2)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            )}
+            {/* Unified Amounts Breakdown (consistent across Event Order & Bill) */}
+            <table className="w-full text-xs">
+              <tbody className="divide-y divide-slate-200">
+                <tr>
+                  <td className="py-1.5 px-3 text-slate-700">Sub Total</td>
+                  <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">
+                    ₹ {totalAmount.toFixed(2)}
+                  </td>
+                </tr>
+                <tr className="bg-slate-50/70 font-bold">
+                  <td className="py-2 px-3 text-slate-900">Total</td>
+                  <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">
+                    ₹ {totalAmount.toFixed(2)}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-1.5 px-3 text-slate-700">{isBillMode ? 'Received' : 'Advance'}</td>
+                  <td className="py-1.5 px-3 text-right font-mono font-medium text-emerald-700">
+                    ₹ {amountPaid.toFixed(2)}
+                  </td>
+                </tr>
+                <tr className="font-bold">
+                  <td className="py-2 px-3 text-slate-900">Balance</td>
+                  <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">
+                    ₹ {balanceDue.toFixed(2)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
           {/* Authorized Signatory Block (Bottom-Right) */}

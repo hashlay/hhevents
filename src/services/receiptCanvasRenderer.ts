@@ -67,7 +67,7 @@ export async function renderReceiptToCanvas(
     bObj.totalAmount !== undefined
       ? Number(bObj.totalAmount)
       : booking.totalEstimate || booking.estimatedAmount || 20000;
-  const discountAmount = Number(booking.discountAmount) || 0;
+  const explicitDiscount = Number(booking.discountAmount) || 0;
   const extraChargeItems = getBookingExtraCharges(booking);
   const extraCharge =
     extraChargeItems.reduce((sum, item) => sum + item.amount, 0) ||
@@ -75,8 +75,19 @@ export async function renderReceiptToCanvas(
     0;
   const baseRent =
     Number(booking.originalAmount || booking.packagePrice) ||
-    totalAmount + discountAmount - extraCharge;
+    totalAmount + explicitDiscount - extraCharge;
+  const impliedNetHall = Math.max(0, totalAmount - extraCharge);
+  const discountAmount =
+    explicitDiscount > 0
+      ? explicitDiscount
+      : baseRent > impliedNetHall
+      ? baseRent - impliedNetHall
+      : 0;
   const netHallAmount = Math.max(0, baseRent - discountAmount);
+  const discountPctStr =
+    discountAmount > 0 && baseRent > 0
+      ? `(${Math.round((discountAmount / baseRent) * 100)}%)`
+      : '';
 
   const amountPaid =
     bObj.amountPaid !== undefined
@@ -324,141 +335,79 @@ export async function renderReceiptToCanvas(
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
 
-  if (isBill) {
-    // Columns: # (40) | Item name (360) | Qty (80) | Price/ Unit (136) | Amount (136)
-    ctx.textAlign = 'center';
-    ctx.fillText('#', marginX + 20, tableY + 16);
-    ctx.textAlign = 'left';
-    ctx.fillText('Item name', marginX + 50, tableY + 16);
-    ctx.textAlign = 'center';
-    ctx.fillText('Quantity', marginX + 440, tableY + 16);
-    ctx.textAlign = 'right';
-    ctx.fillText('Price/ Unit', marginX + 600, tableY + 16);
-    ctx.fillText('Amount', marginX + contentW - 12, tableY + 16);
+  // Unified 6-column table for both Event Order & Bill:
+  // # (35) | Item name (295) | Qty (70) | Price (105) | Discount (132) | Amount (115)
+  ctx.textAlign = 'center';
+  ctx.fillText('#', marginX + 18, tableY + 16);
+  ctx.textAlign = 'left';
+  ctx.fillText('Item name', marginX + 45, tableY + 16);
+  ctx.textAlign = 'center';
+  ctx.fillText('Quantity', marginX + 365, tableY + 16);
+  ctx.textAlign = 'right';
+  ctx.fillText('Price/ Unit', marginX + 475, tableY + 16);
+  ctx.fillText('Discount', marginX + 615, tableY + 16);
+  ctx.fillText('Amount', marginX + contentW - 12, tableY + 16);
 
-    // Row 1
-    const r1Y = tableY + headerH;
+  // Row 1
+  const r1Y = tableY + headerH;
+  ctx.fillStyle = '#0f172a';
+  ctx.textAlign = 'center';
+  ctx.font = '11.5px monospace';
+  ctx.fillText('1', marginX + 18, r1Y + 22);
+
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 12px Arial, Helvetica, sans-serif';
+  ctx.fillText(booking.packageName || 'Single Hall + Single Dining Hall', marginX + 45, r1Y + 22);
+
+  ctx.textAlign = 'center';
+  ctx.font = '11.5px monospace';
+  ctx.fillText('1', marginX + 365, r1Y + 22);
+
+  ctx.textAlign = 'right';
+  ctx.fillText(`₹ ${baseRent.toFixed(2)}`, marginX + 475, r1Y + 22);
+
+  ctx.fillStyle = '#047857';
+  ctx.font = 'bold 11.5px monospace';
+  ctx.fillText(
+    discountAmount > 0 ? `₹ ${discountAmount.toFixed(2)} ${discountPctStr}`.trim() : '₹ 0.00',
+    marginX + 615,
+    r1Y + 22
+  );
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText(`₹ ${netHallAmount.toFixed(2)}`, marginX + contentW - 12, r1Y + 22);
+
+  extraChargeItems.forEach((item, idx) => {
+    const rY = r1Y + rowH * (idx + 1);
+    const textOffsetY = rowH >= 32 ? 22 : rowH >= 27 ? 18 : 16;
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(marginX, rY);
+    ctx.lineTo(marginX + contentW, rY);
+    ctx.stroke();
+
     ctx.fillStyle = '#0f172a';
     ctx.textAlign = 'center';
     ctx.font = '11.5px monospace';
-    ctx.fillText('1', marginX + 20, r1Y + 22);
+    ctx.fillText(String(idx + 2), marginX + 18, rY + textOffsetY);
 
     ctx.textAlign = 'left';
-    ctx.font = 'bold 12px Arial, Helvetica, sans-serif';
-    ctx.fillText(booking.packageName || 'Day Session Hall 1 AC', marginX + 50, r1Y + 22);
+    ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
+    ctx.fillText(item.label, marginX + 45, rY + textOffsetY);
 
     ctx.textAlign = 'center';
     ctx.font = '11.5px monospace';
-    ctx.fillText('1', marginX + 440, r1Y + 22);
+    ctx.fillText('1', marginX + 365, rY + textOffsetY);
 
     ctx.textAlign = 'right';
-    ctx.fillText(`₹ ${baseRent.toFixed(2)}`, marginX + 600, r1Y + 22);
-    ctx.font = 'bold 12px monospace';
-    ctx.fillText(`₹ ${netHallAmount.toFixed(2)}`, marginX + contentW - 12, r1Y + 22);
+    ctx.fillText(`₹ ${item.amount.toFixed(2)}`, marginX + 475, rY + textOffsetY);
 
-    // Extra Charge Rows (2, 3, 4...)
-    extraChargeItems.forEach((item, idx) => {
-      const rY = r1Y + rowH * (idx + 1);
-      const textOffsetY = rowH >= 32 ? 22 : rowH >= 27 ? 18 : 16;
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(marginX, rY);
-      ctx.lineTo(marginX + contentW, rY);
-      ctx.stroke();
-
-      ctx.fillStyle = '#0f172a';
-      ctx.textAlign = 'center';
-      ctx.font = '11.5px monospace';
-      ctx.fillText(String(idx + 2), marginX + 20, rY + textOffsetY);
-
-      ctx.textAlign = 'left';
-      ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
-      ctx.fillText(item.label, marginX + 50, rY + textOffsetY);
-
-      ctx.textAlign = 'center';
-      ctx.font = '11.5px monospace';
-      ctx.fillText('1', marginX + 440, rY + textOffsetY);
-
-      ctx.textAlign = 'right';
-      ctx.fillText(`₹ ${item.amount.toFixed(2)}`, marginX + 600, rY + textOffsetY);
-      ctx.font = 'bold 11.5px monospace';
-      ctx.fillText(`₹ ${item.amount.toFixed(2)}`, marginX + contentW - 12, rY + textOffsetY);
-    });
-  } else {
-    // Event Order Columns: # (35) | Item name (300) | Qty (70) | Price (110) | Discount (117) | Amount (120)
-    ctx.textAlign = 'center';
-    ctx.fillText('#', marginX + 18, tableY + 16);
-    ctx.textAlign = 'left';
-    ctx.fillText('Item name', marginX + 45, tableY + 16);
-    ctx.textAlign = 'center';
-    ctx.fillText('Quantity', marginX + 375, tableY + 16);
-    ctx.textAlign = 'right';
-    ctx.fillText('Price/ Unit', marginX + 490, tableY + 16);
-    ctx.fillText('Discount', marginX + 620, tableY + 16);
-    ctx.fillText('Amount', marginX + contentW - 12, tableY + 16);
-
-    // Row 1
-    const r1Y = tableY + headerH;
-    ctx.fillStyle = '#0f172a';
-    ctx.textAlign = 'center';
-    ctx.font = '11.5px monospace';
-    ctx.fillText('1', marginX + 18, r1Y + 22);
-
-    ctx.textAlign = 'left';
-    ctx.font = 'bold 12px Arial, Helvetica, sans-serif';
-    ctx.fillText(booking.packageName || 'Single Hall + Single Dining Hall', marginX + 45, r1Y + 22);
-
-    ctx.textAlign = 'center';
-    ctx.font = '11.5px monospace';
-    ctx.fillText('1', marginX + 375, r1Y + 22);
-
-    ctx.textAlign = 'right';
-    ctx.fillText(`₹ ${baseRent.toFixed(2)}`, marginX + 490, r1Y + 22);
-
-    ctx.fillStyle = '#047857';
+    ctx.fillText('-', marginX + 615, rY + textOffsetY);
     ctx.font = 'bold 11.5px monospace';
-    ctx.fillText(
-      discountAmount > 0 ? `₹ ${discountAmount.toFixed(2)}` : '₹ 0.00',
-      marginX + 620,
-      r1Y + 22
-    );
-
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 12px monospace';
-    ctx.fillText(`₹ ${netHallAmount.toFixed(2)}`, marginX + contentW - 12, r1Y + 22);
-
-    extraChargeItems.forEach((item, idx) => {
-      const rY = r1Y + rowH * (idx + 1);
-      const textOffsetY = rowH >= 32 ? 22 : rowH >= 27 ? 18 : 16;
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(marginX, rY);
-      ctx.lineTo(marginX + contentW, rY);
-      ctx.stroke();
-
-      ctx.fillStyle = '#0f172a';
-      ctx.textAlign = 'center';
-      ctx.font = '11.5px monospace';
-      ctx.fillText(String(idx + 2), marginX + 18, rY + textOffsetY);
-
-      ctx.textAlign = 'left';
-      ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
-      ctx.fillText(item.label, marginX + 45, rY + textOffsetY);
-
-      ctx.textAlign = 'center';
-      ctx.font = '11.5px monospace';
-      ctx.fillText('1', marginX + 375, rY + textOffsetY);
-
-      ctx.textAlign = 'right';
-      ctx.fillText(`₹ ${item.amount.toFixed(2)}`, marginX + 490, rY + textOffsetY);
-
-      ctx.fillText('-', marginX + 620, rY + textOffsetY);
-      ctx.font = 'bold 11.5px monospace';
-      ctx.fillText(`₹ ${item.amount.toFixed(2)}`, marginX + contentW - 12, rY + textOffsetY);
-    });
-  }
+    ctx.fillText(`₹ ${item.amount.toFixed(2)}`, marginX + contentW - 12, rY + textOffsetY);
+  });
 
   // 5. LOWER GRID (Words, Description, Terms on Left; Amounts & Signatory on Right)
   const footerH = 48;
@@ -602,10 +551,7 @@ export async function renderReceiptToCanvas(
     aY += amountRowH;
   };
 
-  drawAmountRow('Sub Total', `₹ ${baseRent.toFixed(2)}`);
-  extraChargeItems.forEach((item) => {
-    drawAmountRow(item.label, `₹ ${item.amount.toFixed(2)}`);
-  });
+  drawAmountRow('Sub Total', `₹ ${totalAmount.toFixed(2)}`);
   drawAmountRow('Total', `₹ ${totalAmount.toFixed(2)}`, true);
   drawAmountRow(isBill ? 'Received' : 'Advance', `₹ ${amountPaid.toFixed(2)}`, false, '#047857');
   drawAmountRow('Balance', `₹ ${balanceDue.toFixed(2)}`, true);
