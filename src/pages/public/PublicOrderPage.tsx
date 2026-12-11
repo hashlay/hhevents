@@ -119,8 +119,10 @@ export const PublicOrderPage: React.FC<PublicOrderPageProps> = ({ navigate }) =>
     fetchOrder();
   }, [bookingId]);
 
-  const isCompleted = (booking?.status || '').toUpperCase() === 'COMPLETED';
-  const docLabel = isCompleted ? 'Bill' : 'Event Order';
+  const statusUpper = (booking?.status || '').toUpperCase();
+  const isCompleted = statusUpper === 'COMPLETED';
+  const isCancelled = statusUpper === 'CANCELLED';
+  const docLabel = isCancelled ? 'Cancellation Bill' : isCompleted ? 'Bill' : 'Event Order';
 
   const handleDownloadImage = async () => {
     if (!receiptRef.current || !booking) return;
@@ -128,7 +130,11 @@ export const PublicOrderPage: React.FC<PublicOrderPageProps> = ({ navigate }) =>
     try {
       const ok = await downloadReceiptAsJpg(
         receiptRef.current,
-        isCompleted ? `HH-Bill-${booking.id}.jpg` : `HH-Event-Order-${booking.id}.jpg`,
+        isCancelled
+          ? `HH-Cancellation-Bill-${booking.id}.jpg`
+          : isCompleted
+          ? `HH-Bill-${booking.id}.jpg`
+          : `HH-Event-Order-${booking.id}.jpg`,
         booking,
         isCompleted,
         signatureUrl

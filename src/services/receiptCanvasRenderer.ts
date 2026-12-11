@@ -6,6 +6,7 @@ import {
   getBookingExtraCharges,
   getCachedReceiptTerms,
   getBookingTimingDisplay,
+  getCancellationFinancials,
 } from './bookingStorage';
 
 /**
@@ -57,7 +58,10 @@ export async function renderReceiptToCanvas(
 
   ctx.scale(scale, scale);
 
-  // Background
+  const statusUpper = (booking.status || '').toUpperCase();
+  const isCancelled = statusUpper === 'CANCELLED';
+  const effectiveIsBill = !isCancelled && isBill;
+  const cancellationInfo = getCancellationFinancials(booking);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
@@ -178,13 +182,13 @@ export async function renderReceiptToCanvas(
     bannerY + 107
   );
 
-  // 2. SUBHEADING ("Event Order" or "Bill")
+  // 2. SUBHEADING ("Cancellation Bill", "Bill", or "Event Order")
   const subY = bannerY + bannerH + 28;
-  ctx.fillStyle = '#0082a6';
+  ctx.fillStyle = isCancelled ? '#be123c' : '#0082a6';
   ctx.font = 'bold 18px Arial, Helvetica, sans-serif';
-  ctx.fillText(isBill ? 'BILL' : 'EVENT ORDER', width / 2, subY);
+  ctx.fillText(isCancelled ? 'CANCELLATION BILL (CANCELLED)' : effectiveIsBill ? 'BILL' : 'EVENT ORDER', width / 2, subY);
 
-  // 3. TOP BOX (Order From / Bill To & Order Details / Invoice Details)
+  // 3. TOP BOX (Order From / Bill To & Order Details / Cancellation Details / Invoice Details)
   const { primary: primaryPhone, secondary: secondaryPhone, hasDualPhones } = getBookingPhones(booking);
   const boxY = subY + 16;
   const boxH = hasDualPhones ? 132 : 124;
@@ -201,10 +205,14 @@ export async function renderReceiptToCanvas(
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(isBill ? 'Bill To' : 'Order From', marginX + 12, boxY + 17);
+  ctx.fillText(effectiveIsBill || isCancelled ? 'Bill To' : 'Order From', marginX + 12, boxY + 17);
 
   ctx.textAlign = 'right';
-  ctx.fillText(isBill ? 'Invoice Details' : 'Order Details', marginX + contentW - 12, boxY + 17);
+  ctx.fillText(
+    isCancelled ? 'Cancellation Details' : effectiveIsBill ? 'Invoice Details' : 'Order Details',
+    marginX + contentW - 12,
+    boxY + 17
+  );
 
   // Box content: Left
   ctx.fillStyle = '#0f172a';
@@ -239,7 +247,44 @@ export async function renderReceiptToCanvas(
   ctx.textAlign = 'right';
   const rightX = marginX + contentW - 12;
 
-  if (isBill) {
+  if (isCancelled) {
+    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.fillStyle = '#334155';
+    ctx.fillText(`Receipt No. : `, rightX - 65, boxY + 45);
+    ctx.font = 'bold 11.5px monospace';
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(orderNo, rightX, boxY + 45);
+
+    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.fillStyle = '#334155';
+    ctx.fillText(`Cancelled Date : `, rightX - 75, boxY + 62);
+    ctx.font = '11px monospace';
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(todaySlashFormatted, rightX, boxY + 62);
+
+    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.fillStyle = '#334155';
+    ctx.fillText(`Event day: `, rightX - 85, boxY + 79);
+    ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(`${dayOfWeek} ${sessionName}`, rightX, boxY + 79);
+
+    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.fillStyle = '#334155';
+    ctx.fillText(`Original Date: `, rightX - 75, boxY + 96);
+    ctx.font = '11px monospace';
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(evDateSlashFormatted, rightX, boxY + 96);
+
+    ctx.font = 'bold 11px monospace';
+    const timingW = ctx.measureText(timingDisplay.timing).width;
+    ctx.font = '11px Arial, Helvetica, sans-serif';
+    ctx.fillStyle = '#334155';
+    ctx.fillText(`Timings : `, rightX - timingW - 4, boxY + 113);
+    ctx.font = 'bold 11px monospace';
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(timingDisplay.timing, rightX, boxY + 113);
+  } else if (effectiveIsBill) {
     ctx.font = '11px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#334155';
     ctx.fillText(`Invoice No. : `, rightX - 65, boxY + 45);
@@ -435,7 +480,11 @@ export async function renderReceiptToCanvas(
   ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(
-    isBill ? 'Invoice Amount In Words' : 'Order Amount In Words',
+    isCancelled
+      ? 'Advance / Settlement In Words'
+      : effectiveIsBill
+      ? 'Invoice Amount In Words'
+      : 'Order Amount In Words',
     marginX + 10,
     lY + 15
   );
@@ -443,11 +492,31 @@ export async function renderReceiptToCanvas(
   lY += 22;
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 11.5px Arial, Helvetica, sans-serif';
-  ctx.fillText(numberToWordsIndian(totalAmount), marginX + 10, lY + 18);
+  ctx.fillText(
+    numberToWordsIndian(isCancelled ? cancellationInfo.grossPaidBeforeRefund : totalAmount),
+    marginX + 10,
+    lY + 18
+  );
   lY += 30;
 
-  // Description Section (Event Order mode)
-  if (!isBill) {
+  // Cancellation Summary (Cancelled Mode) OR Description (Event Order Mode)
+  if (isCancelled) {
+    ctx.fillStyle = '#be123c';
+    ctx.fillRect(marginX, lY, splitX - marginX, 22);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
+    ctx.fillText('Cancellation Summary', marginX + 10, lY + 15);
+
+    lY += 22;
+    ctx.fillStyle = '#be123c';
+    ctx.font = 'bold 11px Arial, Helvetica, sans-serif';
+    ctx.fillText('Status: BOOKING CANCELLED (Not counted as active order)', marginX + 10, lY + 17);
+    ctx.fillStyle = '#334155';
+    ctx.font = '10.5px Arial, Helvetica, sans-serif';
+    const rsn = `Reason: ${cancellationInfo.cancellationReason}`;
+    ctx.fillText(rsn.length > 62 ? `${rsn.slice(0, 60)}..` : rsn, marginX + 10, lY + 34);
+    lY += 46;
+  } else if (!effectiveIsBill) {
     ctx.fillStyle = '#0082a6';
     ctx.fillRect(marginX, lY, splitX - marginX, 22);
     ctx.fillStyle = '#ffffff';
@@ -463,7 +532,7 @@ export async function renderReceiptToCanvas(
 
   // Terms and Conditions Section — Mandatory on Event Orders, Optional Toggle on Official Bills
   const { eventOrderTerms, billTerms, showTermsOnBill } = getCachedReceiptTerms();
-  if (!isBill || showTermsOnBill) {
+  if ((!effectiveIsBill && !isCancelled) || showTermsOnBill) {
     ctx.fillStyle = '#0082a6';
     ctx.fillRect(marginX, lY, splitX - marginX, 22);
     ctx.fillStyle = '#ffffff';
@@ -472,7 +541,7 @@ export async function renderReceiptToCanvas(
     ctx.fillText('Terms and Conditions :', marginX + 10, lY + 15);
 
     lY += 22;
-    const activeTermsText = isBill ? billTerms : eventOrderTerms;
+    const activeTermsText = effectiveIsBill || isCancelled ? billTerms : eventOrderTerms;
     const maxTermsWidth = splitX - marginX - 20;
     const maxTermsBottomY = gridY + gridH - 12;
     let termsCursorY = lY + 16;
@@ -551,10 +620,17 @@ export async function renderReceiptToCanvas(
     aY += amountRowH;
   };
 
-  drawAmountRow('Sub Total', `₹ ${totalAmount.toFixed(2)}`);
-  drawAmountRow('Total', `₹ ${totalAmount.toFixed(2)}`, true);
-  drawAmountRow(isBill ? 'Received' : 'Advance', `₹ ${amountPaid.toFixed(2)}`, false, '#047857');
-  drawAmountRow('Balance', `₹ ${balanceDue.toFixed(2)}`, true);
+  if (isCancelled) {
+    drawAmountRow('Original Value', `₹ ${totalAmount.toFixed(2)}`, false, '#64748b');
+    drawAmountRow('Advance Received', `₹ ${cancellationInfo.grossPaidBeforeRefund.toFixed(2)}`, false, '#047857');
+    drawAmountRow('Refund Processed', `₹ ${cancellationInfo.refundAmount.toFixed(2)}`, false, '#be123c');
+    drawAmountRow('Balance (Cancelled)', '₹ 0.00', true, '#be123c');
+  } else {
+    drawAmountRow('Sub Total', `₹ ${totalAmount.toFixed(2)}`);
+    drawAmountRow('Total', `₹ ${totalAmount.toFixed(2)}`, true);
+    drawAmountRow(effectiveIsBill ? 'Received' : 'Advance', `₹ ${amountPaid.toFixed(2)}`, false, '#047857');
+    drawAmountRow('Balance', `₹ ${balanceDue.toFixed(2)}`, true);
+  }
 
   // Signatory Block (Bottom of Right Column)
   const sigBoxY = gridY + gridH - 96;
@@ -650,7 +726,12 @@ export async function renderReceiptToBlob(
   await renderReceiptToCanvas(canvas, booking, isBill, signatureUrl, receiptNumber);
 
   const cleanId = booking.id.replace(/[^a-zA-Z0-9_-]/g, '');
-  const fileName = isBill ? `HH-Bill-${cleanId}.jpg` : `HH-Event-Order-${cleanId}.jpg`;
+  const isCancelled = (booking.status || '').toUpperCase() === 'CANCELLED';
+  const fileName = isCancelled
+    ? `HH-Cancellation-Bill-${cleanId}.jpg`
+    : isBill
+    ? `HH-Bill-${cleanId}.jpg`
+    : `HH-Event-Order-${cleanId}.jpg`;
 
   const jpegBlob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(

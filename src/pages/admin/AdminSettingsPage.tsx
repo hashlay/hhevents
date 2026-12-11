@@ -27,6 +27,7 @@ import { DEFAULT_AUTHORIZED_SIGNATURE } from '../../services/defaultSignature';
 import {
   DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE,
   DEFAULT_BILL_CAPTION_TEMPLATE,
+  DEFAULT_CANCELLED_CAPTION_TEMPLATE,
   DEFAULT_EVENT_ORDER_TERMS,
   DEFAULT_BILL_TERMS,
   CAPTION_PLACEHOLDERS,
@@ -63,6 +64,8 @@ const SAMPLE_PREVIEW_BOOKING: any = {
   totalAmount: 61500,
   amountPaid: 15000,
   balanceDue: 46500,
+  refundAmount: 5000,
+  rejectionReason: 'Customer requested cancellation due to date reschedule',
 };
 
 export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }) => {
@@ -84,7 +87,10 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
   const [billCaptionTemplate, setBillCaptionTemplate] = useState<string>(
     DEFAULT_BILL_CAPTION_TEMPLATE
   );
-  const [activeCaptionTab, setActiveCaptionTab] = useState<'event_order' | 'bill'>('event_order');
+  const [cancelledCaptionTemplate, setCancelledCaptionTemplate] = useState<string>(
+    DEFAULT_CANCELLED_CAPTION_TEMPLATE
+  );
+  const [activeCaptionTab, setActiveCaptionTab] = useState<'event_order' | 'bill' | 'cancelled'>('event_order');
   const [eventOrderTerms, setEventOrderTerms] = useState<string>(DEFAULT_EVENT_ORDER_TERMS);
   const [billTerms, setBillTerms] = useState<string>(DEFAULT_BILL_TERMS);
   const [showTermsOnBill, setShowTermsOnBill] = useState<boolean>(false);
@@ -127,6 +133,9 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
           if (typeof data.billCaptionTemplate === 'string' && data.billCaptionTemplate.trim()) {
             setBillCaptionTemplate(data.billCaptionTemplate);
           }
+          if (typeof data.cancelledCaptionTemplate === 'string' && data.cancelledCaptionTemplate.trim()) {
+            setCancelledCaptionTemplate(data.cancelledCaptionTemplate);
+          }
           if (typeof data.eventOrderTerms === 'string' && data.eventOrderTerms.trim()) {
             setEventOrderTerms(data.eventOrderTerms);
           }
@@ -163,6 +172,9 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
             }
             if (typeof parsed.billCaptionTemplate === 'string' && parsed.billCaptionTemplate.trim()) {
               setBillCaptionTemplate(parsed.billCaptionTemplate);
+            }
+            if (typeof parsed.cancelledCaptionTemplate === 'string' && parsed.cancelledCaptionTemplate.trim()) {
+              setCancelledCaptionTemplate(parsed.cancelledCaptionTemplate);
             }
             if (typeof parsed.eventOrderTerms === 'string' && parsed.eventOrderTerms.trim()) {
               setEventOrderTerms(parsed.eventOrderTerms);
@@ -237,6 +249,7 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
       signatoryName: signatoryName.trim() || 'Authorized Signatory',
       eventOrderCaptionTemplate: eventOrderCaptionTemplate.trim() || DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE,
       billCaptionTemplate: billCaptionTemplate.trim() || DEFAULT_BILL_CAPTION_TEMPLATE,
+      cancelledCaptionTemplate: cancelledCaptionTemplate.trim() || DEFAULT_CANCELLED_CAPTION_TEMPLATE,
       eventOrderTerms: eventOrderTerms.trim() || DEFAULT_EVENT_ORDER_TERMS,
       billTerms: billTerms.trim() || DEFAULT_BILL_TERMS,
       showTermsOnBill: Boolean(showTermsOnBill),
@@ -550,10 +563,10 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900 font-serif-heading">
-                    WhatsApp Event Order &amp; Bill Captions
+                    WhatsApp Event Order, Bill &amp; Cancelled Captions
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Customize the WhatsApp message text sent automatically for Event Orders (Confirmed) and Bills (Completed)
+                    Customize the WhatsApp message text sent automatically for Event Orders (Confirmed), Bills (Completed), and Cancelled Bookings
                   </p>
                 </div>
               </div>
@@ -595,6 +608,17 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
                 >
                   Bill / Invoice Caption
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveCaptionTab('cancelled')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    activeCaptionTab === 'cancelled'
+                      ? 'bg-rose-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-rose-700'
+                  }`}
+                >
+                  Cancelled Booking Caption
+                </button>
               </div>
 
               <button
@@ -603,15 +627,26 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
                   if (activeCaptionTab === 'event_order') {
                     setEventOrderCaptionTemplate(DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE);
                     showToast('Event Order caption restored to default (click Save to persist).', 'info');
-                  } else {
+                  } else if (activeCaptionTab === 'bill') {
                     setBillCaptionTemplate(DEFAULT_BILL_CAPTION_TEMPLATE);
                     showToast('Bill caption restored to default (click Save to persist).', 'info');
+                  } else {
+                    setCancelledCaptionTemplate(DEFAULT_CANCELLED_CAPTION_TEMPLATE);
+                    showToast('Cancelled Booking caption restored to default (click Save to persist).', 'info');
                   }
                 }}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg border border-slate-200 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset {activeCaptionTab === 'event_order' ? 'Event Order' : 'Bill'} Default</span>
+                <span>
+                  Reset{' '}
+                  {activeCaptionTab === 'event_order'
+                    ? 'Event Order'
+                    : activeCaptionTab === 'bill'
+                    ? 'Bill'
+                    : 'Cancelled'}{' '}
+                  Default
+                </span>
               </button>
             </div>
 
@@ -622,20 +657,26 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
                     {activeCaptionTab === 'event_order'
                       ? 'Event Order WhatsApp Message Template'
-                      : 'Bill / Invoice WhatsApp Message Template'}
+                      : activeCaptionTab === 'bill'
+                      ? 'Bill / Invoice WhatsApp Message Template'
+                      : 'Cancelled Booking WhatsApp Message Template'}
                   </label>
                   <textarea
                     rows={14}
                     value={
                       activeCaptionTab === 'event_order'
                         ? eventOrderCaptionTemplate
-                        : billCaptionTemplate
+                        : activeCaptionTab === 'bill'
+                        ? billCaptionTemplate
+                        : cancelledCaptionTemplate
                     }
                     onChange={(e) => {
                       if (activeCaptionTab === 'event_order') {
                         setEventOrderCaptionTemplate(e.target.value);
-                      } else {
+                      } else if (activeCaptionTab === 'bill') {
                         setBillCaptionTemplate(e.target.value);
+                      } else {
+                        setCancelledCaptionTemplate(e.target.value);
                       }
                     }}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono leading-relaxed focus:ring-2 focus:ring-emerald-600 focus:outline-none bg-white text-slate-900"
@@ -655,8 +696,10 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
                         onClick={() => {
                           if (activeCaptionTab === 'event_order') {
                             setEventOrderCaptionTemplate((prev) => `${prev}${prev.endsWith('\n') || prev.endsWith(' ') ? '' : ' '}${ph.token}`);
-                          } else {
+                          } else if (activeCaptionTab === 'bill') {
                             setBillCaptionTemplate((prev) => `${prev}${prev.endsWith('\n') || prev.endsWith(' ') ? '' : ' '}${ph.token}`);
+                          } else {
+                            setCancelledCaptionTemplate((prev) => `${prev}${prev.endsWith('\n') || prev.endsWith(' ') ? '' : ' '}${ph.token}`);
                           }
                         }}
                         title={ph.label}
@@ -673,7 +716,13 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
               <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[10.5px] font-bold text-emerald-900 uppercase tracking-wider">
-                    Live WhatsApp Preview ({activeCaptionTab === 'event_order' ? 'Event Order' : 'Bill'})
+                    Live WhatsApp Preview (
+                    {activeCaptionTab === 'event_order'
+                      ? 'Event Order'
+                      : activeCaptionTab === 'bill'
+                      ? 'Bill'
+                      : 'Cancelled'}
+                    )
                   </span>
                   <span className="text-[10px] font-semibold text-emerald-700 bg-white px-2 py-0.5 rounded-full border border-emerald-200">
                     Sample Booking
@@ -683,11 +732,17 @@ export const AdminSettingsPage: React.FC<AdminSettingsPageProps> = ({ navigate }
                   {buildEventOrderCaption(
                     {
                       ...SAMPLE_PREVIEW_BOOKING,
-                      status: activeCaptionTab === 'bill' ? 'COMPLETED' : 'CONFIRMED',
+                      status:
+                        activeCaptionTab === 'bill'
+                          ? 'COMPLETED'
+                          : activeCaptionTab === 'cancelled'
+                          ? 'CANCELLED'
+                          : 'CONFIRMED',
                     },
                     {
                       eventOrderTemplate: eventOrderCaptionTemplate,
                       billTemplate: billCaptionTemplate,
+                      cancelledTemplate: cancelledCaptionTemplate,
                     }
                   )}
                 </pre>

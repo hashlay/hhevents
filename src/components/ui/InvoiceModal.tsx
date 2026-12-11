@@ -219,9 +219,19 @@ Ph:9448151878`;
     window.print();
   };
 
-  const isCompleted = (booking.status || '').toUpperCase() === 'COMPLETED';
-  const docTitle = isCompleted ? 'Official Bill / Invoice' : 'Event Order Invoice';
-  const downloadFileName = isCompleted ? `HH-Bill-${orderNo}.jpg` : `HH-Event-Order-${orderNo}.jpg`;
+  const statusUpper = (booking.status || '').toUpperCase();
+  const isCompleted = statusUpper === 'COMPLETED';
+  const isCancelled = statusUpper === 'CANCELLED';
+  const docTitle = isCancelled
+    ? 'Cancellation Bill / Receipt'
+    : isCompleted
+    ? 'Official Bill / Invoice'
+    : 'Event Order Invoice';
+  const downloadFileName = isCancelled
+    ? `HH-Cancellation-Bill-${orderNo}.jpg`
+    : isCompleted
+    ? `HH-Bill-${orderNo}.jpg`
+    : `HH-Event-Order-${orderNo}.jpg`;
 
   const handleDownloadImage = async () => {
     if (!receiptRef.current) return;
@@ -236,7 +246,11 @@ Ph:9448151878`;
       );
       if (ok) {
         showToast(
-          isCompleted ? 'Bill JPG downloaded successfully!' : 'Event Order JPG downloaded successfully!',
+          isCancelled
+            ? 'Cancellation Bill JPG downloaded successfully!'
+            : isCompleted
+            ? 'Bill JPG downloaded successfully!'
+            : 'Event Order JPG downloaded successfully!',
           'success'
         );
       } else {

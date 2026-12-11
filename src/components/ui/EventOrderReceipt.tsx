@@ -6,6 +6,7 @@ import {
   getBookingExtraCharges,
   getCachedReceiptTerms,
   getBookingTimingDisplay,
+  getCancellationFinancials,
 } from '../../services/bookingStorage';
 
 export interface EventOrderReceiptProps {
@@ -15,7 +16,7 @@ export interface EventOrderReceiptProps {
   signatoryDesignation?: string;
   containerRef?: React.RefObject<HTMLDivElement | null>;
   className?: string;
-  mode?: 'auto' | 'event_order' | 'bill';
+  mode?: 'auto' | 'event_order' | 'bill' | 'cancelled';
 }
 
 // Pure number to Indian English words converter (Crores, Lakhs, Thousands, Hundreds)
@@ -96,10 +97,15 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
   if (!booking) return null;
 
   // Mode resolution:
-  // When booking status is COMPLETED, document renders in official "Bill" format (matching Image 3 template).
-  // Otherwise, it renders as the confirmed "Event Order".
-  const isCompleted = (booking.status || '').toUpperCase() === 'COMPLETED';
-  const isBillMode = mode === 'bill' || (mode !== 'event_order' && isCompleted);
+  // When booking status is CANCELLED -> renders official "Cancellation Bill" (voided / not active order).
+  // When booking status is COMPLETED -> renders official "Bill".
+  // Otherwise -> renders confirmed "Event Order".
+  const statusUpper = (booking.status || '').toUpperCase();
+  const isCompleted = statusUpper === 'COMPLETED';
+  const isCancelled = statusUpper === 'CANCELLED';
+  const isCancelledMode = mode === 'cancelled' || (mode !== 'event_order' && mode !== 'bill' && isCancelled);
+  const isBillMode = !isCancelledMode && (mode === 'bill' || (mode !== 'event_order' && isCompleted));
+  const cancellationInfo = getCancellationFinancials(booking);
 
   // Default signature resolution (guaranteed fallback to authorized signature)
   const activeSignature =
@@ -257,19 +263,30 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
         </p>
       </div>
 
-      {/* Subheading: "Bill" (Completed) or "Event Order" (Confirmed) */}
-      <div className="py-2.5 text-center">
-        <h2 className="text-lg font-bold text-[#0082a6] tracking-wide uppercase">
-          {isBillMode ? 'Bill' : 'Event Order'}
+      {/* Subheading: "Cancellation Bill", "Bill" (Completed), or "Event Order" (Confirmed) */}
+      <div className="py-2.5 text-center flex items-center justify-center gap-2.5">
+        <h2
+          className={`text-lg font-bold tracking-wide uppercase ${
+            isCancelledMode ? 'text-rose-700' : 'text-[#0082a6]'
+          }`}
+        >
+          {isCancelledMode ? 'Cancellation Bill' : isBillMode ? 'Bill' : 'Event Order'}
         </h2>
+        {isCancelledMode && (
+          <span className="px-2.5 py-0.5 rounded border border-rose-600 bg-rose-50 text-rose-700 text-[11px] font-extrabold tracking-widest uppercase">
+            CANCELLED
+          </span>
+        )}
       </div>
 
-      {/* Top Header Box (Bill To / Order From & Invoice Details / Order Details) */}
+      {/* Top Header Box (Bill To / Order From & Invoice Details / Cancellation Details / Order Details) */}
       <div className="border border-[#0082a6] text-xs">
         {/* Header Strip */}
         <div className="grid grid-cols-2 bg-[#0082a6] text-white font-bold py-1 px-3 text-[11.5px]">
-          <div>{isBillMode ? 'Bill To' : 'Order From'}</div>
-          <div className="text-right">{isBillMode ? 'Invoice Details' : 'Order Details'}</div>
+          <div>{isBillMode || isCancelledMode ? 'Bill To' : 'Order From'}</div>
+          <div className="text-right">
+            {isCancelledMode ? 'Cancellation Details' : isBillMode ? 'Invoice Details' : 'Order Details'}
+          </div>
         </div>
 
         {/* Content Details */}
@@ -282,7 +299,7 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
                   <div className="font-bold text-sm text-slate-900">
                     {evDateShortHeader} {booking.customerName}
                   </div>
-                  {isBillMode && ((booking as any).address || (booking as any).place) && (
+                  {(isBillMode || isCancelledMode) && ((booking as any).address || (booking as any).place) && (
                     <div className="text-xs text-slate-700 mt-0.5">
                       {(booking as any).address || (booking as any).place}
                     </div>
@@ -304,7 +321,25 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
           </div>
 
           <div className="text-right space-y-0.5 text-xs">
-            {isBillMode ? (
+            {isCancelledMode ? (
+              <>
+                <div>
+                  Receipt No. : <strong className="font-mono text-slate-900">{orderNo}</strong>
+                </div>
+                <div>
+                  Cancelled Date : <span className="font-mono text-slate-800">{todaySlashFormatted}</span>
+                </div>
+                <div>
+                  Event day: <strong className="text-slate-900">{dayOfWeek} {sessionName}</strong>
+                </div>
+                <div>
+                  Original Event Date: <span className="font-mono text-slate-800">{evDateSlashFormatted}</span>
+                </div>
+                <div>
+                  Timings : <strong className="font-mono text-slate-900">{timingDisplay.timing}</strong>
+                </div>
+              </>
+            ) : isBillMode ? (
               <>
                 <div>
                   Invoice No. : <strong className="font-mono text-slate-900">{orderNo}</strong>
@@ -412,14 +447,40 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
           <div>
             {/* Amount In Words */}
             <div className="bg-[#0082a6] text-white font-bold py-1 px-3 text-[11px]">
-              {isBillMode ? 'Invoice Amount In Words' : 'Order Amount In Words'}
+              {isCancelledMode
+                ? 'Advance / Settlement In Words'
+                : isBillMode
+                ? 'Invoice Amount In Words'
+                : 'Order Amount In Words'}
             </div>
             <div className="p-2.5 text-xs text-slate-800 font-medium">
-              {numberToWordsIndian(totalAmount)}
+              {numberToWordsIndian(isCancelledMode ? cancellationInfo.grossPaidBeforeRefund : totalAmount)}
             </div>
 
+            {/* Cancellation Summary Banner (Cancelled Mode only) */}
+            {isCancelledMode && (
+              <>
+                <div className="bg-rose-700 text-white font-bold py-1 px-3 text-[11px]">
+                  Cancellation Summary
+                </div>
+                <div className="p-2.5 text-xs text-slate-800 space-y-1 bg-rose-50/40">
+                  <div className="font-bold text-rose-700">
+                    Status: BOOKING CANCELLED (Not counted as active order)
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-semibold">Reason / Remarks:</span>{' '}
+                    <span className="text-slate-800 font-medium">{cancellationInfo.cancellationReason}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-semibold">Reserved Space Released:</span>{' '}
+                    <strong className="text-[#0082a6]">{wingLabel}</strong>
+                  </div>
+                </div>
+              </>
+            )}
+
             {/* Description (Event Order mode) */}
-            {!isBillMode && (
+            {!isBillMode && !isCancelledMode && (
               <>
                 <div className="bg-[#0082a6] text-white font-bold py-1 px-3 text-[11px]">
                   Description
@@ -448,13 +509,13 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
             )}
 
             {/* Terms and Conditions — Mandatory on Event Orders, Optional Toggle on Official Bills */}
-            {(!isBillMode || receiptTerms.showTermsOnBill) && (
+            {((!isBillMode && !isCancelledMode) || receiptTerms.showTermsOnBill) && (
               <>
                 <div className="bg-[#0082a6] text-white font-bold py-1 px-3 text-[11px]">
                   Terms and Conditions :
                 </div>
                 <div className="p-2.5 text-[11px] leading-relaxed text-slate-800 space-y-1">
-                  {(isBillMode ? receiptTerms.billTerms : receiptTerms.eventOrderTerms)
+                  {(isBillMode || isCancelledMode ? receiptTerms.billTerms : receiptTerms.eventOrderTerms)
                     .split('\n')
                     .map((line, idx) => {
                       const trimmed = line.trim();
@@ -483,35 +544,74 @@ export const EventOrderReceipt: React.FC<EventOrderReceiptProps> = ({
             <div className="bg-[#0082a6] text-white font-bold py-1 px-3 text-[11px]">
               Amounts
             </div>
-            {/* Unified Amounts Breakdown (consistent across Event Order & Bill) */}
-            <table className="w-full text-xs">
-              <tbody className="divide-y divide-slate-200">
-                <tr>
-                  <td className="py-1.5 px-3 text-slate-700">Sub Total</td>
-                  <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">
-                    ₹ {totalAmount.toFixed(2)}
-                  </td>
-                </tr>
-                <tr className="bg-slate-50/70 font-bold">
-                  <td className="py-2 px-3 text-slate-900">Total</td>
-                  <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">
-                    ₹ {totalAmount.toFixed(2)}
-                  </td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 px-3 text-slate-700">{isBillMode ? 'Received' : 'Advance'}</td>
-                  <td className="py-1.5 px-3 text-right font-mono font-medium text-emerald-700">
-                    ₹ {amountPaid.toFixed(2)}
-                  </td>
-                </tr>
-                <tr className="font-bold">
-                  <td className="py-2 px-3 text-slate-900">Balance</td>
-                  <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">
-                    ₹ {balanceDue.toFixed(2)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+            {/* Unified Amounts Breakdown (Event Order, Completed Bill, & Cancellation Bill) */}
+            {isCancelledMode ? (
+              <table className="w-full text-xs">
+                <tbody className="divide-y divide-slate-200">
+                  <tr>
+                    <td className="py-1.5 px-3 text-slate-700">Original Booking Value</td>
+                    <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-500 line-through">
+                      ₹ {totalAmount.toFixed(2)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 text-slate-700">Advance Received</td>
+                    <td className="py-1.5 px-3 text-right font-mono font-medium text-emerald-700">
+                      ₹ {cancellationInfo.grossPaidBeforeRefund.toFixed(2)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 text-slate-700">Refund Processed</td>
+                    <td className="py-1.5 px-3 text-right font-mono font-medium text-rose-700">
+                      ₹ {cancellationInfo.refundAmount.toFixed(2)}
+                    </td>
+                  </tr>
+                  {cancellationInfo.retainedAmount > 0 && (
+                    <tr>
+                      <td className="py-1.5 px-3 text-slate-700">Retained / Non-Refundable</td>
+                      <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">
+                        ₹ {cancellationInfo.retainedAmount.toFixed(2)}
+                      </td>
+                    </tr>
+                  )}
+                  <tr className="bg-rose-50/60 font-bold">
+                    <td className="py-2 px-3 text-rose-800">Balance Due (Cancelled)</td>
+                    <td className="py-2 px-3 text-right font-mono text-rose-800 text-sm">
+                      ₹ 0.00
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            ) : (
+              <table className="w-full text-xs">
+                <tbody className="divide-y divide-slate-200">
+                  <tr>
+                    <td className="py-1.5 px-3 text-slate-700">Sub Total</td>
+                    <td className="py-1.5 px-3 text-right font-mono font-medium text-slate-900">
+                      ₹ {totalAmount.toFixed(2)}
+                    </td>
+                  </tr>
+                  <tr className="bg-slate-50/70 font-bold">
+                    <td className="py-2 px-3 text-slate-900">Total</td>
+                    <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">
+                      ₹ {totalAmount.toFixed(2)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 text-slate-700">{isBillMode ? 'Received' : 'Advance'}</td>
+                    <td className="py-1.5 px-3 text-right font-mono font-medium text-emerald-700">
+                      ₹ {amountPaid.toFixed(2)}
+                    </td>
+                  </tr>
+                  <tr className="font-bold">
+                    <td className="py-2 px-3 text-slate-900">Balance</td>
+                    <td className="py-2 px-3 text-right font-mono text-slate-900 text-sm">
+                      ₹ {balanceDue.toFixed(2)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            )}
           </div>
 
           {/* Authorized Signatory Block (Bottom-Right) */}

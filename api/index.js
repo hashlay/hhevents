@@ -1565,41 +1565,52 @@ apiRouter.patch("/bookings/:id/edit", requireAdminAuth, async (req, res) => {
 });
 apiRouter.post("/bookings/:id/cancel", requireAdminAuth, async (req, res) => {
   const { id } = req.params;
+  const cleanId = (id || "").trim().toLowerCase();
   const { reason, refundAmount } = req.body;
   const db = await getDb();
-  const booking = db.bookings.find((b) => b.id === id);
+  const booking = db.bookings.find((b) => (b.id || "").trim().toLowerCase() === cleanId);
   if (!booking) {
     return res.status(404).json({ error: "Booking reference not found" });
   }
   const admin = req.adminSession;
+  const cleanReason = typeof reason === "string" && reason.trim() ? reason.trim() : "Cancelled by venue management / client request";
   booking.status = "CANCELLED";
-  booking.rejectionReason = reason || "Cancelled by venue management / client request";
+  booking.rejectionReason = cleanReason;
+  booking.adminRemarks = `Cancelled: ${cleanReason}`;
+  booking.verifiedBy = admin.email;
   booking.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
   if (refundAmount && Number(refundAmount) > 0) {
     const refundNum = Number(refundAmount);
     const refundPayment = {
       id: `REF-${Date.now()}`,
-      bookingId: id,
+      bookingId: booking.id,
       amount: refundNum,
       paymentType: "refund",
       paymentMethod: "other",
       referenceNo: `REFUND-${Date.now()}`,
       receivedBy: admin.email,
       receiptNumber: `REF-${Date.now().toString().slice(-6)}`,
-      notes: `Refund processed on cancellation: ${reason || ""}`,
+      notes: `Refund processed on cancellation: ${cleanReason}`,
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
+    if (!Array.isArray(booking.payments)) {
+      booking.payments = [];
+    }
     booking.payments.push(refundPayment);
-    booking.amountPaid = booking.payments.reduce((sum, p) => sum + (p.paymentType === "refund" ? -p.amount : p.amount), 0);
-    booking.balanceDue = Math.max(0, booking.totalAmount - booking.amountPaid);
+    booking.amountPaid = Math.max(
+      0,
+      booking.payments.reduce((sum, p) => sum + (p.paymentType === "refund" ? -p.amount : p.amount), 0)
+    );
+    booking.paymentStatus = booking.amountPaid === 0 ? "unpaid" : "advance_paid";
   }
+  booking.balanceDue = 0;
   await persistDb();
   await logAudit(
     "BOOKING_CANCELLED",
     admin.email,
     "booking",
-    id,
-    `Booking cancelled. Reason: ${reason || "None"}`
+    booking.id,
+    `Booking cancelled. Reason: ${cleanReason}${refundAmount && Number(refundAmount) > 0 ? ` | Refund: \u20B9${Number(refundAmount)}` : ""}`
   );
   res.json({ success: true, booking });
 });

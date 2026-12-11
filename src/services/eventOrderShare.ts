@@ -6,13 +6,14 @@ import {
   getBookingPhones,
   getBookingExtraCharges,
   getBookingTimingDisplay,
+  getCancellationFinancials,
   SETTINGS_LOCAL_CACHE_KEY,
   DEFAULT_EVENT_ORDER_TERMS,
   DEFAULT_BILL_TERMS,
   getCachedReceiptTerms,
 } from './bookingStorage';
 
-export { DEFAULT_EVENT_ORDER_TERMS, DEFAULT_BILL_TERMS, getCachedReceiptTerms };
+export { DEFAULT_EVENT_ORDER_TERMS, DEFAULT_BILL_TERMS, getCachedReceiptTerms, getCancellationFinancials };
 
 export const SETTINGS_CACHE_KEY = SETTINGS_LOCAL_CACHE_KEY;
 
@@ -61,6 +62,24 @@ H H Events & Conventions
 Opposite Juma Masjid, Akkarangadi, Panemangalore, Bantwal-574231
 Ph: 9448151878`;
 
+export const DEFAULT_CANCELLED_CAPTION_TEMPLATE = `Dear Customer ({customerName}),
+
+Your booking ({bookingId}) for {packageName} — {spaceLabel} on {eventDate} {dayOfWeek} ({sessionLabel}) has been cancelled.
+
+Please find your official Cancellation Receipt attached for your records.
+
+📋 Cancellation Ref: {bookingId}
+📅 Cancelled Event Date: {eventDate} {dayOfWeek} ({sessionLabel})
+👑 Advance Paid: ₹{amountPaid}
+💸 Refund Processed: ₹{refundAmount}
+📝 Cancellation Note: {cancellationReason}
+
+📄 View Cancellation Receipt Online:
+{orderLink}
+
+For any assistance, please contact H H Events & Conventions
+Ph: 9448151878`;
+
 export const CAPTION_PLACEHOLDERS = [
   { token: '{customerName}', label: 'Customer Name' },
   { token: '{bookingId}', label: 'Booking / Invoice Ref' },
@@ -74,6 +93,8 @@ export const CAPTION_PLACEHOLDERS = [
   { token: '{extraChargeLine}', label: 'Extra Charges Line (Auto)' },
   { token: '{totalAmount}', label: 'Net / Total Amount' },
   { token: '{amountPaid}', label: 'Paid / Advance Amount' },
+  { token: '{refundAmount}', label: 'Refund Amount (Cancelled)' },
+  { token: '{cancellationReason}', label: 'Cancellation Note' },
   { token: '{balanceDueText}', label: 'Balance Due' },
   { token: '{orderLink}', label: 'Online Document Link' },
 ];
@@ -93,6 +114,7 @@ export function cacheVenueSettings(data: any): void {
 export function getCachedCaptionTemplates(): {
   eventOrderTemplate: string;
   billTemplate: string;
+  cancelledTemplate: string;
 } {
   try {
     if (typeof localStorage !== 'undefined') {
@@ -110,6 +132,11 @@ export function getCachedCaptionTemplates(): {
             parsed.billCaptionTemplate.trim()
               ? parsed.billCaptionTemplate
               : DEFAULT_BILL_CAPTION_TEMPLATE,
+          cancelledTemplate:
+            typeof parsed.cancelledCaptionTemplate === 'string' &&
+            parsed.cancelledCaptionTemplate.trim()
+              ? parsed.cancelledCaptionTemplate
+              : DEFAULT_CANCELLED_CAPTION_TEMPLATE,
         };
       }
     }
@@ -117,19 +144,26 @@ export function getCachedCaptionTemplates(): {
   return {
     eventOrderTemplate: DEFAULT_EVENT_ORDER_CAPTION_TEMPLATE,
     billTemplate: DEFAULT_BILL_CAPTION_TEMPLATE,
+    cancelledTemplate: DEFAULT_CANCELLED_CAPTION_TEMPLATE,
   };
 }
 
 /**
- * Builds the comprehensive official WhatsApp message for the confirmed Event Order or completed Bill.
+ * Builds the comprehensive official WhatsApp message for Event Order, Completed Bill, or Cancelled Booking.
  * Reads custom caption templates saved in Venue Settings (falling back to venue defaults) and
- * interpolates complete booking, schedule, itemized extra charge, and payment details.
+ * interpolates complete booking, schedule, itemized extra charge, cancellation, and payment details.
  */
 export function buildEventOrderCaption(
   booking: BookingRequest,
-  templateOverrides?: { eventOrderTemplate?: string; billTemplate?: string }
+  templateOverrides?: {
+    eventOrderTemplate?: string;
+    billTemplate?: string;
+    cancelledTemplate?: string;
+  }
 ): string {
-  const isCompleted = (booking.status || '').toUpperCase() === 'COMPLETED';
+  const statusUpper = (booking.status || '').toUpperCase();
+  const isCompleted = statusUpper === 'COMPLETED';
+  const isCancelled = statusUpper === 'CANCELLED';
   const bObj = booking as any;
   const hostName = booking.customerName || bObj.applicantName || 'Customer';
 
@@ -219,8 +253,15 @@ export function buildEventOrderCaption(
       : 'https://hhevents.vercel.app';
   const orderLink = `${origin}/order/${booking.id}`;
 
+  const cancellationInfo = getCancellationFinancials(booking);
+  const effectivePaidForDisplay = isCancelled ? cancellationInfo.grossPaidBeforeRefund : amountPaid;
+
   const cached = getCachedCaptionTemplates();
-  const activeTemplate = isCompleted
+  const activeTemplate = isCancelled
+    ? (templateOverrides?.cancelledTemplate !== undefined
+        ? templateOverrides.cancelledTemplate || DEFAULT_CANCELLED_CAPTION_TEMPLATE
+        : cached.cancelledTemplate)
+    : isCompleted
     ? (templateOverrides?.billTemplate !== undefined
         ? templateOverrides.billTemplate || DEFAULT_BILL_CAPTION_TEMPLATE
         : cached.billTemplate)
@@ -240,9 +281,15 @@ export function buildEventOrderCaption(
     '{discountLine}': discountLine,
     '{extraChargeLine}': extraChargeLine,
     '{totalAmount}': totalAmount.toLocaleString('en-IN'),
-    '{amountPaid}': amountPaid.toLocaleString('en-IN'),
-    '{balanceDue}': balanceDue.toLocaleString('en-IN'),
-    '{balanceDueText}': balanceDue > 0 ? balanceDue.toLocaleString('en-IN') : '0.00 (Fully Settled)',
+    '{amountPaid}': effectivePaidForDisplay.toLocaleString('en-IN'),
+    '{refundAmount}': cancellationInfo.refundAmount.toLocaleString('en-IN'),
+    '{cancellationReason}': cancellationInfo.cancellationReason,
+    '{balanceDue}': isCancelled ? '0' : balanceDue.toLocaleString('en-IN'),
+    '{balanceDueText}': isCancelled
+      ? '0.00 (Cancelled)'
+      : balanceDue > 0
+      ? balanceDue.toLocaleString('en-IN')
+      : '0.00 (Fully Settled)',
     '{orderLink}': orderLink,
   };
 
@@ -417,9 +464,15 @@ export async function shareEventOrderDirectly({
     return;
   }
 
-  const isCompleted = (booking.status || '').toUpperCase() === 'COMPLETED';
+  const statusUpper = (booking.status || '').toUpperCase();
+  const isCompleted = statusUpper === 'COMPLETED';
+  const isCancelled = statusUpper === 'CANCELLED';
   const caption = buildEventOrderCaption(booking);
-  const docTypeLabel = isCompleted ? 'Invoice Bill' : 'Event Order';
+  const docTypeLabel = isCancelled
+    ? 'Cancellation Receipt'
+    : isCompleted
+    ? 'Invoice Bill'
+    : 'Event Order';
 
   // 1. Instantly open or navigate customer's WhatsApp chat
   const whatsappUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(caption)}`;
@@ -437,7 +490,11 @@ export async function shareEventOrderDirectly({
 
   let jpgBlob: Blob | null = null;
   let pngBlob: Blob | null = null;
-  let filename = isCompleted ? `HH-Bill-${booking.id}.jpg` : `HH-Event-Order-${booking.id}.jpg`;
+  let filename = isCancelled
+    ? `HH-Cancellation-Bill-${booking.id}.jpg`
+    : isCompleted
+    ? `HH-Bill-${booking.id}.jpg`
+    : `HH-Event-Order-${booking.id}.jpg`;
 
   try {
     const rendered = await renderReceiptToBlob(booking, isCompleted, activeSig);

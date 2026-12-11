@@ -105,10 +105,13 @@ export const AdminPaymentsPage: React.FC<{ navigate: (path: string) => void }> =
     loadData();
   }, []);
 
-  // Compute Customer Booking Accounts & Metrics
+  // Compute Customer Booking Accounts & Metrics (CANCELLED / REJECTED excluded from agreed rent & balance due)
   const bookingAccounts = bookings.map((b) => {
     const bObj = b as any;
-    const totalRent = Number(bObj.totalAmount || b.totalEstimate || b.estimatedAmount || bObj.packagePrice || 0);
+    const statusUpper = (b.status || '').toUpperCase();
+    const isInactiveOrder = statusUpper === 'CANCELLED' || statusUpper === 'REJECTED';
+    const rawRent = Number(bObj.totalAmount || b.totalEstimate || b.estimatedAmount || bObj.packagePrice || 0);
+    const totalRent = isInactiveOrder ? 0 : rawRent;
 
     const paymentsList = bObj.payments && Array.isArray(bObj.payments) && bObj.payments.length > 0
       ? bObj.payments
@@ -129,7 +132,7 @@ export const AdminPaymentsPage: React.FC<{ navigate: (path: string) => void }> =
       0
     );
 
-    const balanceDue = Math.max(0, totalRent - totalPaid);
+    const balanceDue = isInactiveOrder ? 0 : Math.max(0, totalRent - totalPaid);
     const paymentCount = paymentsList.length;
 
     return {
@@ -144,6 +147,7 @@ export const AdminPaymentsPage: React.FC<{ navigate: (path: string) => void }> =
       totalRent,
       totalPaid,
       balanceDue,
+      isInactiveOrder,
       paymentCount,
       payments: paymentsList,
       status: b.status,
@@ -176,10 +180,14 @@ export const AdminPaymentsPage: React.FC<{ navigate: (path: string) => void }> =
     }));
   }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-  // Aggregate Metrics
+  // Aggregate Metrics (CANCELLED / REJECTED contribute 0 to agreed revenue and 0 to outstanding balance)
   const totalCollected = bookingAccounts.reduce((sum, a) => sum + a.totalPaid, 0);
-  const totalAgreedRevenue = bookingAccounts.reduce((sum, a) => sum + a.totalRent, 0);
-  const totalOutstanding = Math.max(0, totalAgreedRevenue - totalCollected);
+  const totalAgreedRevenue = bookingAccounts
+    .filter((a) => !a.isInactiveOrder)
+    .reduce((sum, a) => sum + a.totalRent, 0);
+  const totalOutstanding = bookingAccounts
+    .filter((a) => !a.isInactiveOrder)
+    .reduce((sum, a) => sum + a.balanceDue, 0);
   const totalTransactionsCount = allTransactions.length;
 
   // Filters for Transactions

@@ -653,3 +653,40 @@ export async function updateMaintenanceStatusAsync(
     saveStoredMaintenance(current);
   }
 }
+
+export function getCancellationFinancials(booking: BookingRequest): {
+  refundAmount: number;
+  grossPaidBeforeRefund: number;
+  retainedAmount: number;
+  cancellationReason: string;
+} {
+  const bObj = booking as any;
+  const payments = Array.isArray(bObj.payments) ? bObj.payments : [];
+  const refundFromPayments = payments
+    .filter((p: any) => p.paymentType === 'refund')
+    .reduce((sum: number, p: any) => sum + (Number(p.amount) || 0), 0);
+  const refundAmount = refundFromPayments > 0 ? refundFromPayments : Number(bObj.refundAmount) || 0;
+
+  const grossPaidBeforeRefund =
+    payments.length > 0
+      ? payments
+          .filter((p: any) => p.paymentType !== 'refund')
+          .reduce((sum: number, p: any) => sum + (Number(p.amount) || 0), 0)
+      : bObj.amountPaid !== undefined
+      ? Number(bObj.amountPaid) + refundAmount
+      : 0;
+
+  const retainedAmount = Math.max(0, grossPaidBeforeRefund - refundAmount);
+  const rawReason = (bObj.rejectionReason || bObj.adminRemarks || '').trim();
+  const cleanReason = rawReason
+    .replace(/^Cancelled:\s*/i, '')
+    .replace(/^Released by manager via Master Calendar$/i, 'Cancelled by management / client request')
+    .trim();
+
+  return {
+    refundAmount,
+    grossPaidBeforeRefund,
+    retainedAmount,
+    cancellationReason: cleanReason || 'Cancelled as per customer / management request',
+  };
+}

@@ -153,7 +153,12 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
 
           // Check if Web Share API supports file sharing
           try {
-            const testFile = new File([blob], `HH-Event-Order-${booking.id}.jpg`, { type: 'image/jpeg' });
+            const dlPrefix = (booking.status || '').toUpperCase() === 'CANCELLED'
+              ? 'HH-Cancellation-Bill'
+              : (booking.status || '').toUpperCase() === 'COMPLETED'
+              ? 'HH-Bill'
+              : 'HH-Event-Order';
+            const testFile = new File([blob], `${dlPrefix}-${booking.id}.jpg`, { type: 'image/jpeg' });
             if (navigator.canShare && navigator.canShare({ files: [testFile] })) {
               setCanNativeShare(true);
             }
@@ -175,7 +180,12 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
           try {
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
-            link.download = `HH-Event-Order-${booking.id}.jpg`;
+            const dlPrefix = (booking.status || '').toUpperCase() === 'CANCELLED'
+              ? 'HH-Cancellation-Bill'
+              : (booking.status || '').toUpperCase() === 'COMPLETED'
+              ? 'HH-Bill'
+              : 'HH-Event-Order';
+            link.download = `${dlPrefix}-${booking.id}.jpg`;
             link.href = url;
             document.body.appendChild(link);
             link.click();

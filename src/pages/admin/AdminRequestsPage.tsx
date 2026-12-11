@@ -96,9 +96,13 @@ export const AdminRequestsPage: React.FC<AdminRequestsPageProps> = ({ navigate }
   const [sortBy, setSortBy] = useState<'function_upcoming' | 'booked_newest' | 'function_desc'>('function_upcoming');
   const [selectedBooking, setSelectedBooking] = useState<BookingRequest | null>(null);
 
-  // Rejection dialog state
+  // Rejection & Cancellation dialog state
   const [rejectingBooking, setRejectingBooking] = useState<BookingRequest | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
+  const [cancellingBooking, setCancellingBooking] = useState<BookingRequest | null>(null);
+  const [cancelReason, setCancelReason] = useState('Customer requested cancellation');
+  const [cancelRefundAmount, setCancelRefundAmount] = useState<number>(0);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
 
   // Invoice & Receipt Modal
@@ -999,6 +1003,70 @@ Ph:9448151878`;
     }
   };
 
+  const openCancelModal = (b: BookingRequest) => {
+    setCancellingBooking(b);
+    setCancelReason('Customer requested cancellation');
+    setCancelRefundAmount(0);
+  };
+
+  const handleConfirmCancel = async (shareOnWhatsAppAfter: boolean = false) => {
+    if (!cancellingBooking) return;
+    const preOpenedWin = shareOnWhatsAppAfter ? openPreparedWhatsAppWindow() : null;
+    setIsCancelling(true);
+    try {
+      const res = await fetch(`/api/bookings/${encodeURIComponent(cancellingBooking.id)}/cancel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${getAuthToken()}`,
+        },
+        body: JSON.stringify({
+          reason: cancelReason.trim() || 'Cancelled by venue management / customer request',
+          refundAmount: Math.max(0, Number(cancelRefundAmount) || 0),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (preOpenedWin && !preOpenedWin.closed) preOpenedWin.close();
+        showToast(data.error || 'Failed to cancel booking in database', 'error');
+        return;
+      }
+
+      const updatedBooking: BookingRequest = {
+        ...cancellingBooking,
+        ...(data.booking || {}),
+        status: 'CANCELLED',
+        balanceDue: 0,
+      };
+      updateBooking(cancellingBooking.id, updatedBooking);
+      await syncAvailabilityFromServer();
+      await loadBookings();
+
+      setSelectedBooking((prev) =>
+        prev && prev.id === cancellingBooking.id ? updatedBooking : prev
+      );
+      setCancellingBooking(null);
+      showToast(
+        `Booking #${updatedBooking.id} cancelled, removed from active orders, and date released.`,
+        'success'
+      );
+
+      if (shareOnWhatsAppAfter) {
+        await shareEventOrderDirectly({
+          booking: updatedBooking,
+          showToast,
+          signatureUrl,
+          preOpenedWindow: preOpenedWin,
+        });
+      }
+    } catch (err: any) {
+      if (preOpenedWin && !preOpenedWin.closed) preOpenedWin.close();
+      showToast(err?.message || 'Failed to cancel booking', 'error');
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
   const openPaymentModal = (b: BookingRequest) => {
     setPayingBooking(b);
     const bObj = b as any;
@@ -1211,8 +1279,24 @@ Ph:9448151878`;
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
+  const isInactiveOrderStatus = (status?: string) => {
+    const s = (status || '').toUpperCase();
+    return s === 'CANCELLED' || s === 'REJECTED';
+  };
+
+  const activeBookingsCount = React.useMemo(
+    () => bookings.filter((b) => !isInactiveOrderStatus(b.status)).length,
+    [bookings]
+  );
+
+  const cancelledCount = React.useMemo(
+    () => bookings.filter((b) => (b.status || '').toUpperCase() === 'CANCELLED').length,
+    [bookings]
+  );
+
   const upcomingCount = React.useMemo(() => {
     return bookings.filter((b) => {
+      if (isInactiveOrderStatus(b.status)) return false;
       const d = b.date || (b as any).eventDate || '';
       return d >= todayStr;
     }).length;
@@ -1220,6 +1304,7 @@ Ph:9448151878`;
 
   const pastCount = React.useMemo(() => {
     return bookings.filter((b) => {
+      if (isInactiveOrderStatus(b.status)) return false;
       const d = b.date || (b as any).eventDate || '';
       return d && d < todayStr;
     }).length;
@@ -1241,8 +1326,16 @@ Ph:9448151878`;
         const filterUpper = statusFilter.toUpperCase();
         const matchesStatus = statusFilter === 'all' || statusUpper === filterUpper;
 
+        if (filterUpper === 'CANCELLED') {
+          return matchesSearch && matchesStatus;
+        }
+
         const eventD = b.date || (b as any).eventDate || '';
         const isPast = eventD && eventD < todayStr;
+        if (statusFilter === 'all' && horizonFilter !== 'all' && isInactiveOrderStatus(b.status)) {
+          return false;
+        }
+
         const matchesHorizon =
           horizonFilter === 'all'
             ? true
@@ -1380,7 +1473,7 @@ Ph:9448151878`;
                 <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
                   horizonFilter === 'all' ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-700'
                 }`}>
-                  {bookings.length}
+                  {activeBookingsCount}
                 </span>
               </button>
               <button
@@ -1403,17 +1496,22 @@ Ph:9448151878`;
 
             {/* Status Pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-              {['all', 'pending', 'approved', 'confirmed', 'completed', 'rejected'].map((st) => (
+              {['all', 'pending', 'approved', 'confirmed', 'completed', 'cancelled', 'rejected'].map((st) => (
                 <button
                   key={st}
                   onClick={() => setStatusFilter(st)}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     statusFilter === st
-                      ? 'bg-slate-900 text-white font-bold'
+                      ? st === 'cancelled'
+                        ? 'bg-rose-700 text-white font-bold'
+                        : 'bg-slate-900 text-white font-bold'
+                      : st === 'cancelled' && cancelledCount > 0
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
                   {st.charAt(0).toUpperCase() + st.slice(1)}
+                  {st === 'cancelled' && cancelledCount > 0 ? ` (${cancelledCount})` : ''}
                 </button>
               ))}
             </div>
@@ -1523,8 +1621,18 @@ Ph:9448151878`;
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase font-semibold block">Balance</span>
-                        <span className={`font-mono font-bold ${balance > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
-                          {balance > 0 ? `₹${balance.toLocaleString('en-IN')}` : 'Settled'}
+                        <span className={`font-mono font-bold ${
+                          (b.status || '').toUpperCase() === 'CANCELLED'
+                            ? 'text-rose-700'
+                            : balance > 0
+                            ? 'text-amber-700'
+                            : 'text-emerald-700'
+                        }`}>
+                          {(b.status || '').toUpperCase() === 'CANCELLED'
+                            ? 'Cancelled'
+                            : balance > 0
+                            ? `₹${balance.toLocaleString('en-IN')}`
+                            : 'Settled'}
                         </span>
                       </div>
                     </div>
@@ -1720,7 +1828,7 @@ Ph:9448151878`;
 
                           <td className="p-2.5 text-slate-900 align-middle">
                             <div className="flex flex-col items-start gap-1 font-price">
-                              <span className="font-bold text-slate-900 text-xs">
+                              <span className={`font-bold text-xs ${(b.status || '').toUpperCase() === 'CANCELLED' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
                                 ₹{netRent.toLocaleString('en-IN')}
                               </span>
                               {disc > 0 && (
@@ -1754,7 +1862,7 @@ Ph:9448151878`;
                                   onClick={() => handleDirectWhatsAppShare(b)}
                                   disabled={sharingBookingId === b.id}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 transition-colors shrink-0 cursor-pointer shadow-2xs"
-                                  title={`Direct Share Event Order via WhatsApp (${getBookingPhones(b).whatsappTarget})`}
+                                  title={`Direct Share ${(b.status || '').toUpperCase() === 'CANCELLED' ? 'Cancellation Bill' : (b.status || '').toUpperCase() === 'COMPLETED' ? 'Invoice Bill' : 'Event Order'} via WhatsApp (${getBookingPhones(b).whatsappTarget})`}
                                 >
                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                                   <span>{sharingBookingId === b.id ? 'Sending...' : 'WhatsApp'}</span>
@@ -2828,6 +2936,20 @@ Ph:9448151878`;
                     {selectedBooking.discountAmount ? 'Edit / Add Discount' : 'Add Discount'}
                   </Button>
 
+                  {(selectedBooking.status || '').toUpperCase() !== 'CANCELLED' &&
+                    (selectedBooking.status || '').toUpperCase() !== 'REJECTED' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openCancelModal(selectedBooking)}
+                        leftIcon={<AlertCircle className="w-3.5 h-3.5 text-amber-700" />}
+                        className="text-amber-800 hover:text-amber-900 hover:bg-amber-50 border-amber-300 font-semibold"
+                      >
+                        Cancel Booking
+                      </Button>
+                    )}
+
                   <Button
                     variant="outline"
                     size="sm"
@@ -2839,7 +2961,17 @@ Ph:9448151878`;
                   </Button>
 
                   {/* Complete Event Action Button */}
-                  {(selectedBooking.status || '').toUpperCase() === 'COMPLETED' ? (
+                  {(selectedBooking.status || '').toUpperCase() === 'CANCELLED' ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled
+                      className="bg-rose-50 text-rose-700 border-rose-200 cursor-not-allowed font-bold"
+                    >
+                      Cancelled
+                    </Button>
+                  ) : (selectedBooking.status || '').toUpperCase() === 'COMPLETED' ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -3552,6 +3684,121 @@ Ph:9448151878`;
                 >
                   Confirm Rejection
                 </Button>
+              </div>
+            </div>
+          </Dialog>
+        )}
+
+        {/* Cancel Booking & Refund Dialog */}
+        {cancellingBooking && (
+          <Dialog
+            isOpen={!!cancellingBooking}
+            onClose={() => setCancellingBooking(null)}
+            title={`Cancel Booking — ${cancellingBooking.id}`}
+            maxWidth="md"
+          >
+            <div className="space-y-4 text-xs">
+              {(() => {
+                const cObj = cancellingBooking as any;
+                const paidAmt = Number(cObj.amountPaid) || 0;
+                const refundVal = Math.max(0, Number(cancelRefundAmount) || 0);
+                const retainedAmt = Math.max(0, paidAmt - refundVal);
+
+                return (
+                  <>
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-1">
+                      <div className="font-bold text-rose-900">
+                        {cancellingBooking.customerName || cObj.applicantName} &bull; {cancellingBooking.date || cObj.eventDate} ({(cancellingBooking.slot || 'day').toUpperCase()})
+                      </div>
+                      <p className="text-[11px] text-rose-800">
+                        Cancelling frees the calendar slot immediately, stops counting this booking as an active order, and switches its receipt to an official <strong>Cancellation Bill</strong>.
+                      </p>
+                      <div className="pt-1 font-mono text-[11px] text-emerald-800 font-semibold">
+                        Advance / Paid Currently Recorded: ₹{paidAmt.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block font-bold text-slate-700">Cancellation Reason *</label>
+                      <input
+                        type="text"
+                        value={cancelReason}
+                        onChange={(e) => setCancelReason(e.target.value)}
+                        placeholder="e.g. Customer requested cancellation"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                      />
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {[
+                          'Customer requested cancellation',
+                          'Event postponed / date unavailable',
+                          'Non-payment of advance token',
+                        ].map((chip) => (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => setCancelReason(chip)}
+                            className="text-[10.5px] px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer"
+                          >
+                            + {chip}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block font-bold text-slate-700">
+                        Refund Amount Issued (Optional, ₹)
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold">₹</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max={paidAmt > 0 ? paidAmt : undefined}
+                          value={cancelRefundAmount === 0 ? '' : cancelRefundAmount}
+                          onChange={(e) =>
+                            setCancelRefundAmount(e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)))
+                          }
+                          placeholder="0 (if advance non-refundable)"
+                          className="w-full pl-8 pr-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold text-rose-700 focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                        />
+                      </div>
+                      <div className="flex justify-between text-[11px] text-slate-600 pt-0.5">
+                        <span>Retained / Forfeited Advance:</span>
+                        <strong className="font-mono text-slate-900">₹{retainedAmt.toLocaleString('en-IN')}</strong>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+
+              <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-200">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCancellingBooking(null)}
+                >
+                  Keep Booking
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  onClick={() => handleConfirmCancel(false)}
+                  isLoading={isCancelling}
+                >
+                  Confirm Cancel
+                </Button>
+                <button
+                  type="button"
+                  disabled={isCancelling}
+                  onClick={() => handleConfirmCancel(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>{isCancelling ? 'Processing...' : 'Cancel & Send WhatsApp'}</span>
+                </button>
               </div>
             </div>
           </Dialog>

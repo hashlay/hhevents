@@ -123,8 +123,13 @@ Ph:9448151878`;
     (b) => (b.status || '').toUpperCase() === 'COMPLETED'
   );
 
-  // Financial Metrics
-  const totalAgreedRevenue = approvedBookings.reduce(
+  // Financial Metrics (strictly exclude CANCELLED and REJECTED from active order counts & agreed revenue)
+  const activeOrders = bookings.filter((b) => {
+    const st = (b.status || '').toUpperCase();
+    return st === 'APPROVED' || st === 'CONFIRMED' || st === 'COMPLETED';
+  });
+
+  const totalAgreedRevenue = activeOrders.reduce(
     (sum, b) => sum + ((b as any).totalAmount || b.totalEstimate || b.estimatedAmount || (b as any).packagePrice || 0),
     0
   );
@@ -137,11 +142,23 @@ Ph:9448151878`;
     if (bObj.amountPaid !== undefined && bObj.amountPaid > 0) {
       return sum + Number(bObj.amountPaid);
     }
+    const st = (b.status || '').toUpperCase();
+    if (st === 'CANCELLED' || st === 'REJECTED') return sum;
     const rent = bObj.totalAmount || b.totalEstimate || b.estimatedAmount || 0;
     return sum + (b.advancePaymentStatus === 'fully_paid' ? rent : b.advancePaymentStatus === 'advance_paid' ? Math.round(rent * 0.25) : 0);
   }, 0);
 
-  const outstandingBalance = Math.max(0, totalAgreedRevenue - totalAdvancePaid);
+  const outstandingBalance = activeOrders.reduce((sum, b) => {
+    const bObj = b as any;
+    const rent = Number(bObj.totalAmount || b.totalEstimate || b.estimatedAmount || bObj.packagePrice || 0);
+    const paid =
+      bObj.amountPaid !== undefined
+        ? Number(bObj.amountPaid)
+        : bObj.payments && Array.isArray(bObj.payments)
+        ? bObj.payments.reduce((pSum: number, p: any) => pSum + (p.paymentType === 'refund' ? -p.amount : p.amount), 0)
+        : 0;
+    return sum + Math.max(0, rent - paid);
+  }, 0);
 
   // Financial & Booking Analytics State
   // Analytics & Graph Configuration (Line Chart)
@@ -149,10 +166,12 @@ Ph:9448151878`;
   const [chartYear, setChartYear] = useState<string>('2026');
   const [hoveredPointIdx, setHoveredPointIdx] = useState<number | null>(null);
 
-  // Group bookings by YYYY-MM
+  // Group active bookings by YYYY-MM (exclude CANCELLED and REJECTED so cancelled bookings never count as orders)
   const monthAnalytics = React.useMemo(() => {
     const map: { [key: string]: { label: string; count: number; revenue: number; collected: number; key: string } } = {};
     bookings.forEach((b) => {
+      const st = (b.status || '').toUpperCase();
+      if (st === 'CANCELLED' || st === 'REJECTED') return;
       const dStr = b.date || (b as any).eventDate || b.submittedAt;
       if (!dStr) return;
       const d = new Date(dStr);
@@ -769,7 +788,7 @@ Ph:9448151878`;
               rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
               className="cursor-pointer"
             >
-              View All Bookings ({bookings.length})
+              View All Bookings ({bookings.filter((b) => (b.status || '').toUpperCase() !== 'CANCELLED' && (b.status || '').toUpperCase() !== 'REJECTED').length})
             </Button>
           </div>
 
@@ -803,15 +822,17 @@ Ph:9448151878`;
                     <span>&bull;</span>
                     {(() => {
                       const bObj = b as any;
+                      const st = (b.status || '').toUpperCase();
+                      const isInactive = st === 'CANCELLED' || st === 'REJECTED';
                       const total = Number(bObj.totalAmount || b.totalEstimate || b.estimatedAmount || bObj.packagePrice || 0);
                       const paid = bObj.amountPaid !== undefined 
                         ? Number(bObj.amountPaid) 
                         : (bObj.payments && Array.isArray(bObj.payments) ? bObj.payments.reduce((s: number, p: any) => s + (p.paymentType === 'refund' ? -p.amount : p.amount), 0) : 0);
-                      const due = bObj.balanceDue !== undefined ? Number(bObj.balanceDue) : Math.max(0, total - paid);
+                      const due = isInactive ? 0 : (bObj.balanceDue !== undefined ? Number(bObj.balanceDue) : Math.max(0, total - paid));
 
                       return (
                         <div className="inline-flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono font-bold text-slate-900">
+                          <span className={`font-mono font-bold text-xs ${isInactive ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
                             ₹{total.toLocaleString('en-IN')}
                           </span>
                           {paid > 0 ? (
