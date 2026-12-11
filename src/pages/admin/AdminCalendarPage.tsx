@@ -1909,7 +1909,7 @@ Ph:9448151878`;
                     leftIcon={<Check className="w-4 h-4" />}
                     className="cursor-pointer text-xs font-bold"
                   >
-                    {isSubmittingQuickBook && !isSharingConfirmQuickBook ? 'Reserving...' : '✓ Confirm & Reserve Now'}
+                    {isSubmittingQuickBook && !isSharingConfirmQuickBook ? 'Reserving...' : 'Confirm & Reserve Now'}
                   </Button>
                 </div>
               </div>

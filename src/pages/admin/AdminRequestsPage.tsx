@@ -2980,7 +2980,7 @@ Ph:9448151878`;
                       className="bg-emerald-50 text-emerald-800 border-emerald-300 cursor-not-allowed font-bold"
                       leftIcon={<Check className="w-3.5 h-3.5 text-emerald-600" />}
                     >
-                      Completed ✓
+                      Completed
                     </Button>
                   ) : (
                     <Button
@@ -4390,7 +4390,7 @@ Ph:9448151878`;
                     leftIcon={<Check className="w-4 h-4" />}
                     className="cursor-pointer text-xs font-bold"
                   >
-                    {isSubmittingReservation && !isSharingConfirmReservation ? 'Reserving...' : '✓ Confirm & Reserve Now'}
+                    {isSubmittingReservation && !isSharingConfirmReservation ? 'Reserving...' : 'Confirm & Reserve Now'}
                   </Button>
                 </div>
               </div>
